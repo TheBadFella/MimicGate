@@ -871,11 +871,11 @@ async def preview_dashboard() -> HTMLResponse:
         <div class="playground-row">
           <span class="pg-label">Model:</span>
           <select id="pg-model-select" class="pg-select">
-            <option value="chatgpt-browser">chatgpt-browser (default)</option>
-            <option value="gpt-5.6-sol">gpt-5.6-sol</option>
-            <option value="gpt-5.5">gpt-5.5</option>
-            <option value="claude-3-7-sonnet">claude-3-7-sonnet</option>
-            <option value="gemini-3.8-flash">gemini-3.8-flash</option>
+            <option value="mimicgate-browser">mimicgate-browser (default)</option>
+            <option value="gpt-6.2">gpt-6.2</option>
+            <option value="gpt-6">gpt-6</option>
+            <option value="claude-browser">claude-browser</option>
+            <option value="gemini-4-hydrogen">gemini-4-hydrogen</option>
           </select>
           <span class="pg-label" style="margin-left: 12px;">Session Key:</span>
           <input type="text" id="pg-session-input" class="pg-input" placeholder="ephemeral (auto-tab)" style="width: 180px;" />

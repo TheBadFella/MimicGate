@@ -88,7 +88,7 @@ curl -X POST http://localhost:8000/v1/chat/completions \
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `model` | string | yes | Default browser models (`mimicgate-browser`, `claude-browser`, `gemini-browser`) or explicit model IDs (e.g. `gpt-5.6-sol`, `gemini-3.8-flash`, `gemini-3.1-pro`). The legacy `catgpt-browser` alias is accepted and behaves like `mimicgate-browser`. |
+| `model` | string | yes | Default browser models (`mimicgate-browser`, `claude-browser`, `gemini-browser`) or explicit model IDs (e.g. `gpt-6.2`, `gemini-4-hydrogen`, `gemini-4-neon`). The legacy `catgpt-browser` alias is accepted and behaves like `mimicgate-browser`. |
 | `messages` | array | yes | Array of message objects |
 | `tools` | array | no | Tool/function definitions |
 | `tool_choice` | string/object | no | `auto`, `none`, `required`, or specific function |
@@ -605,7 +605,7 @@ Shortcuts: `Ctrl+N` (new), `Ctrl+T` (threads), `Ctrl+L` (clear), `Ctrl+Q` (quit)
 
 | Behavior | Claude | ChatGPT | Gemini |
 |---|---|---|---|
-| Model ID | `claude-browser` | `mimicgate-browser` | `gemini-browser` (or `gemini-3.8-flash`, etc.) |
+| Model ID | `claude-browser` | `mimicgate-browser` | `gemini-browser` (or `gemini-4-hydrogen`, etc.) |
 | Image generation | Not supported (501) | Supported (DALL-E) | Supported (Imagen 3) |
 | Table rendering | Tab-separated text | Markdown with pipes | Markdown with pipes |
 | Avg response time | 15-20s | 7-10s | 5-10s |

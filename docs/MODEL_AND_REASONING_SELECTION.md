@@ -4,10 +4,13 @@ MimicGate supports browser-backed ChatGPT model switching. When a request includ
 a configured model id, MimicGate opens the ChatGPT model picker, selects the
 matching model and effort, waits for confirmation, and then sends the prompt.
 
-On the ChatGPT Business UI checked in September 2026, the composer button shows
-the current effort. Its menu has **Select model** (`Latest`, `GPT-5.6 Sol`, and
-`GPT-5.5` on the checked account) and a **Power** slider with `Instant`,
-`Medium`, `High`, and `Extra High`. Model availability varies by account.
+On the ChatGPT UI checked on December 4, 2026, the composer button shows the
+current effort (inside a conversation it can also show the version, such as
+`6 Extra High`). Its menu has **Select model** (`Latest`, `GPT-6.2`, `GPT-6`,
+and `GPT-5.6`, marked as leaving on December 23, on the checked account) and a
+**Power** slider with five positions: `Instant`, `Medium`, `High`,
+`Extra High`, and a top level that was locked on the checked account. Model
+availability and the number of Power levels vary by account and plan.
 MimicGate also keeps the older Advanced/Configure picker fallbacks.
 
 ## Quick Use
@@ -19,7 +22,7 @@ curl http://localhost:8000/v1/chat/completions \
   -H "Authorization: Bearer dummy123" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "gpt-5.6-sol",
+    "model": "gpt-6.2",
     "reasoning_effort": "high",
     "messages": [{"role": "user", "content": "Say which mode you are using."}]
   }'
@@ -35,7 +38,7 @@ Native request:
 curl http://localhost:8000/chat \
   -H "Authorization: Bearer dummy123" \
   -H "Content-Type: application/json" \
-  -d '{"model": "gpt-5.5", "message": "Hello from a selected model."}'
+  -d '{"model": "gpt-6", "message": "Hello from a selected model."}'
 ```
 
 List configured and discovered model ids:
@@ -45,10 +48,10 @@ curl http://localhost:8000/v1/models -H "Authorization: Bearer dummy123"
 ```
 
 The model list advertises base models rather than a separate entry for each
-reasoning effort. For example, select `gpt-5.5` and send `reasoning_effort` instead
-of choosing `gpt-5.5-high` from the list. Distinct Pro entries remain listed.
+reasoning effort. For example, select `gpt-6.2` and send `reasoning_effort` instead
+of choosing `gpt-6.2-high` from the list. Distinct Pro entries remain listed.
 
-Existing effort-suffixed ids still work, including configured aliases such as
+Existing effort-suffixed ids still work, including older ids such as
 `gpt-5.5-thinking`. Clients without a reasoning setting can continue sending
 these ids, although they no longer appear in `/v1/models` when their base model
 is also listed. A standalone configured model remains listed even if its name
@@ -71,7 +74,7 @@ that the account's picker does not offer.
 `CHATGPT_MODEL_ALIASES` maps public API ids to visible ChatGPT **Model** labels:
 
 ```env
-CHATGPT_MODEL_ALIASES=gpt-5.6-sol=GPT-5.6 Sol|5.6 Sol|Instant,gpt-5.5=GPT-5.5|5.5
+CHATGPT_MODEL_ALIASES=gpt-6.2=GPT-6.2,gpt-6=GPT-6
 ```
 
 Format:
@@ -80,19 +83,35 @@ Format:
 public_id=Primary UI Label|Alternate UI Label|Another Alternate
 ```
 
-`CHATGPT_MODEL_SETTINGS` maps those ids to the **Effort** submenu:
+`CHATGPT_MODEL_SETTINGS` maps those ids to a **Power** level (or the **Effort**
+submenu on older layouts):
 
 ```env
-CHATGPT_MODEL_SETTINGS=gpt-5.6-sol=Instant,gpt-5.6-sol-medium=Medium,gpt-5.6-sol-high=High,gpt-5.6-sol-extra-high=Extra High,gpt-5.6-sol-pro=Pro,gpt-5.5=Instant,gpt-5.5-medium=Medium,gpt-5.5-high=High,gpt-5.5-thinking=High,gpt-5.5-extra-high=Extra High,gpt-5.5-pro=Pro
+CHATGPT_MODEL_SETTINGS=gpt-6.2=Instant,gpt-6.2-medium=Medium,gpt-6.2-high=High,gpt-6.2-extra-high=Extra High,gpt-6.2-pro=Pro,gpt-6=Instant,gpt-6-medium=Medium,gpt-6-high=High,gpt-6-extra-high=Extra High,gpt-6-pro=Pro
 ```
 
-`gpt-5.5-thinking` remains as a compatibility alias for GPT-5.5 + High.
+These are the built-in defaults. The built-in aliases also accept the bare names
+`Instant`, `Thinking` (High), and `Pro` as GPT-6.2 requests. Ids that are no longer listed, such as
+`gpt-5.6-sol` or `gpt-5.5-thinking` (GPT-5.5 + High), still resolve and are
+selected when the account's picker still offers that version.
+
+### Power levels
+
+MimicGate selects Power levels by position: `Instant` (or `low`), `Medium`,
+`High`, and `Extra High` (`xhigh`) are the first four. `Pro`, `max`, and `ultra`
+select the top position, whatever ChatGPT names it. After moving the slider,
+MimicGate reads the level name from the slider's own description and uses it to
+confirm the switch. If the slider cannot reach the requested position, for
+example because the top level is locked or its usage limit was reached,
+MimicGate logs a warning and, as for any failed switch, continues with the
+current selection unless `CHATGPT_MODEL_SWITCH_STRICT=true`. An account whose
+slider has only four positions maps `Pro`, `max`, and `ultra` to `Extra High`.
 
 If a request uses `mimicgate-browser`, MimicGate keeps the current browser-selected
 model unless `CHATGPT_DEFAULT_MODEL` is set:
 
 ```env
-CHATGPT_DEFAULT_MODEL=gpt-5.6-sol-high
+CHATGPT_DEFAULT_MODEL=gpt-6.2-high
 ```
 
 By default, if a configured model is not visible in the account's picker, MimicGate
@@ -124,7 +143,7 @@ CHATGPT_APP_REASONING_EFFORTS=karakeep=medium,paperlessgpt=high,linkwarden=low,m
 The app name comes from the URL path. For example, requests to
 `http://mimicgate:8000/paperlessgpt/v1/chat/completions` use `high`, while requests
 to `/karakeep/v1/chat/completions` use `medium`. Each app can keep sending a base
-model such as `gpt-5.6-sol`; model selection remains separate from effort.
+model such as `gpt-6.2`; model selection remains separate from effort.
 
 Set this variable on the MimicGate container and recreate it after changing the
 value. The supplied Compose file passes it through from the host environment.
@@ -152,8 +171,9 @@ Effort is mapped to the account's available browser controls as usual.
 
 - Model availability depends on the logged-in ChatGPT account and plan. Free/Go
   accounts may show Luna and a Think control instead of these controls.
-- MimicGate uses **Select model** and **Power** on the current picker. Older
-  layouts use **Show advanced options**, **Model**, and **Effort**.
+- MimicGate uses **Select model** and **Power** on the current picker, and only
+  tries the older **Show advanced options**, **Model**, and **Effort** controls
+  when **Select model** is missing.
 - UI labels change over time. Update `CHATGPT_MODEL_ALIASES` when ChatGPT
   renames picker items.
 - The CLI also supports `/model <name>`, which changes the model id sent to the
@@ -167,22 +187,23 @@ Effort is mapped to the account's available browser controls as usual.
 
 When `PROVIDER=gemini`, MimicGate supports browser-backed model switching for Google Gemini (`https://gemini.google.com`).
 
-MimicGate interacts with Gemini's mode switcher (`<bard-mode-switcher>`) to select the requested model tier before submitting the prompt.
+MimicGate interacts with Gemini's mode switcher (`<bard-mode-switcher>`) to select the requested model tier before submitting the prompt. The mode picker checked on December 4, 2026 lists `Auto`, `4 Hydrogen`, `4 Neon`, and `4 Carbon`, plus a separate **Thinking level** submenu (`Low`, `Medium`, `High`). Availability varies by Google account and plan. A request's reasoning effort sets the Thinking level (`low` and below select Low, `medium` selects Medium, `high` and above select High); see the [Gemini provider guide](GEMINI_PROVIDER_GUIDE.md#reasoning-effort).
 
 ## Available Gemini Models
 
 | Public Model ID | Menu Label | Description |
 | :--- | :--- | :--- |
 | `gemini-browser` | *(Active model)* | Preserves whichever model is currently selected in the browser UI. |
-| `gemini-3.8-flash` | `3.8 Flash` / `Flash` | Default high-speed multimodal model. |
-| `gemini-3.6-flash` | `3.6 Flash` | Previous generation Flash model. |
-| `gemini-3.5-flash-lite`| `3.5 Flash-Lite` | Ultra-low-latency lightweight model. |
-| `gemini-3.1-pro` | `3.1 Pro` | Advanced reasoning model (available on Google One AI Premium / Advanced accounts). |
-| `gemini-extended-thinking` | `Extended thinking` | Deep reasoning with explicit chain-of-thought. |
+| `gemini-auto` | `Auto` | Lets Gemini pick a mode for each prompt. |
+| `gemini-4-hydrogen` | `4 Hydrogen` (Everyday help) | Everyday mode. |
+| `gemini-4-neon` | `4 Neon` (Deeper analysis) | Deeper analysis mode. |
+| `gemini-4-carbon` | `4 Carbon` (Code & complex work) | Code and complex work. Offered as an upgrade on plans without access, so selecting it fails there. |
 
-Supported aliases:
-- `gemini-flash`, `gemini-2.0-flash`, `gemini-1.5-flash` map to Flash (`gemini-3.8-flash`).
-- `gemini-pro`, `gemini-1.5-pro` map to `3.1 Pro` (`gemini-3.1-pro`).
+Earlier ids still work but are no longer listed by `/v1/models`. They map to the closest current mode:
+
+- `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite`, `gemini-flash`, `gemini-2.0-flash`, `gemini-1.5-flash` select `4 Hydrogen`.
+- `gemini-3.1-pro`, `gemini-pro`, `gemini-1.5-pro` select `4 Neon`.
+- `gemini-extended-thinking` selects `4 Neon` with the **High** Thinking level.
 
 ## Configuration
 
@@ -197,12 +218,12 @@ GEMINI_DEFAULT_MODEL=gemini-browser
 Default: `gemini-browser` (preserves the model currently selected in the Gemini web UI). To lock MimicGate to a specific model regardless of what is selected in the UI:
 
 ```env
-GEMINI_DEFAULT_MODEL=gemini-3.8-flash
+GEMINI_DEFAULT_MODEL=gemini-4-hydrogen
 ```
 
 ### Model Fallback Control (`GEMINI_MODEL_FALLBACK`)
 
-Controls behavior when an application sends a model ID that is not supported by Gemini (for example, downstream apps configured with ChatGPT model names like `gpt-5.6-sol` or `gpt-4o`):
+Controls behavior when an application sends a model ID that is not supported by Gemini (for example, downstream apps configured with ChatGPT model names like `gpt-6.2` or `gpt-4o`):
 
 ```env
 # Allow unrecognized models to fall back to GEMINI_DEFAULT_MODEL (default)

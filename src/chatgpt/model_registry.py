@@ -189,7 +189,7 @@ def clear_discovered_models() -> None:
 
 
 def _parse_model_aliases(raw: str) -> list[BrowserModelOption]:
-    """Parse a comma-separated alias list like `gpt-5.5=GPT-5.5,gpt-5.6-sol=GPT-5.6 Sol`."""
+    """Parse a comma-separated alias list like `gpt-6.2=GPT-6.2,gpt-6=GPT-6`."""
     options: list[BrowserModelOption] = []
     seen: set[str] = set()
 
@@ -224,7 +224,7 @@ def _parse_model_aliases(raw: str) -> list[BrowserModelOption]:
 
 
 def _parse_model_settings(raw: str) -> dict[str, str]:
-    """Parse effort mappings like `gpt-5.6-sol-high=High,gpt-5.5=Instant`."""
+    """Parse effort mappings like `gpt-6.2-high=High,gpt-6=Instant`."""
     settings: dict[str, str] = {}
     for chunk in (raw or "").split(","):
         item = chunk.strip()

@@ -51,6 +51,39 @@ from src.log import setup_logging
 
 log = setup_logging("chatgpt_client")
 
+# ChatGPT's Power slider, from the left. Accounts can show a further top level
+# (five positions in December 2026, locked on some plans). Its UI name is not
+# exposed until it is selected, so max/ultra/Pro requests target the top
+# position and confirmation uses the slider's own description.
+_POWER_LEVEL_LABELS = ("Instant", "Medium", "High", "Extra High")
+_POWER_TOP_LEVEL_LABEL = "Pro"
+_POWER_LEVEL_BY_EFFORT = {"none": 0, "minimal": 0, "low": 0, "medium": 1, "high": 2, "xhigh": 3}
+
+
+def _power_level_index(setting_label: str, max_index: int) -> int | None:
+    """Return the Power slider position for a setting label, or None if unrelated."""
+    if normalize_model_token(setting_label) == "pro":
+        return max_index
+    effort = canonical_reasoning_effort(setting_label, substring=True)
+    if effort in ("max", "ultra"):
+        return max_index
+    index = _POWER_LEVEL_BY_EFFORT.get(effort or "")
+    return None if index is None else min(index, max_index)
+
+
+def _power_level_labels(max_index: int) -> list[str]:
+    """Return reasoning labels for a Power slider whose positions run 0..max_index."""
+    labels = list(_POWER_LEVEL_LABELS[: max_index + 1])
+    if max_index >= len(_POWER_LEVEL_LABELS):
+        labels.append(_POWER_TOP_LEVEL_LABEL)
+    return labels
+
+
+def _version_in_label(version: str, label: str) -> bool:
+    """Return whether a version such as `6` appears whole in a label (not inside `6.2`)."""
+    return bool(version) and re.search(rf"(?<![\d.]){re.escape(version)}(?![\d.]*\d)", label or "") is not None
+
+
 SendButtonState = Literal["clicked", "disabled", "missing"]
 PromptSubmissionState = Literal["ready", "prompt-too-long", "disabled", "unknown"]
 
@@ -81,6 +114,8 @@ class ChatGPTClient:
         self._unavailable_model_keys: set[str] = set()
         self._model_capabilities_checked_at = 0.0
         self._discovered_model_labels: list[str] = []
+        # Normalized requested Power setting -> label ChatGPT showed for that position.
+        self._power_ui_labels: dict[str, str] = {}
         self._recent_backend_events: list[dict] = []
         self._wire_backend_event_logger()
 
@@ -464,9 +499,7 @@ class ChatGPTClient:
             return
 
         await asyncio.sleep(0.4)
-        await self._expand_advanced_picker()
-        if not await self._click_menu_text("Select model"):
-            await self._click_menu_text("Model")
+        await self._open_model_list()
 
         switched = await self._click_model_option(target.ui_labels)
         if not switched:
@@ -611,9 +644,7 @@ class ChatGPTClient:
         if not await self._open_model_picker(current, current_label=current):
             return list(self._discovered_model_labels)
         await asyncio.sleep(0.3)
-        await self._expand_advanced_picker()
-        if not await self._click_menu_text("Select model"):
-            await self._click_menu_text("Model")
+        await self._open_model_list()
         visible = await self._collect_visible_model_options()
         labels = [
             label for label in visible
@@ -630,9 +661,10 @@ class ChatGPTClient:
         used_power_slider = False
         if await self._open_model_picker(current, current_label=current):
             await asyncio.sleep(0.3)
-            if await self._page.locator("[data-reasoning-slider]").count():
+            power = self._page.locator("[data-reasoning-slider]")
+            if await power.count():
                 used_power_slider = True
-                reasoning_labels = ["Instant", "Medium", "High", "Extra High"]
+                reasoning_labels = _power_level_labels(await self._power_max_index(power))
                 for label in labels:
                     register_discovered_reasoning(label, reasoning_labels)
             else:
@@ -1302,10 +1334,15 @@ class ChatGPTClient:
                 for (const el of clickable) {
                     if (!isVisible(el)) continue;
                     const rect = el.getBoundingClientRect();
-                    const primaryText = ((el.innerText || el.textContent || "")
+                    const lines = (el.innerText || el.textContent || "")
                         .split(/\n+/)
                         .map((part) => part.trim())
-                        .filter(Boolean)[0] || "").trim();
+                        .filter(Boolean);
+                    // The current composer picker shows a caption above the level
+                    // ("Thinking effort" / "Medium"); its last line is the selection.
+                    const primaryText = ((el.hasAttribute("data-selected-reasoning-effort")
+                        ? lines[lines.length - 1]
+                        : lines[0]) || "").trim();
                     const rawText = [
                         primaryText,
                         el.innerText || "",
@@ -1357,9 +1394,9 @@ class ChatGPTClient:
     def _model_version_label_for_option(self, option) -> str:
         """Return the Configure-dialog version label implied by a model option."""
         public_id = (getattr(option, "public_id", "") or "").strip().lower()
-        match = re.match(r"gpt-(\d+)\.(\d+)", public_id)
+        match = re.match(r"gpt-(\d+(?:\.\d+)?)(?![\d.a-z])", public_id)
         if match:
-            return f"{match.group(1)}.{match.group(2)}"
+            return match.group(1)
         if re.match(r"o\d+", public_id):
             return public_id.split("-", 1)[0]
         return ""
@@ -1391,6 +1428,9 @@ class ChatGPTClient:
         labels = list(getattr(option, "ui_labels", ()) or ())
         if target_setting_label:
             labels.insert(0, target_setting_label)
+            shown = getattr(self, "_power_ui_labels", {}).get(normalize_model_token(target_setting_label))
+            if shown:
+                labels.insert(0, shown)
         return self._dedupe_model_labels(labels)
 
     def _model_setting_control_labels(self, option) -> tuple[str, ...]:
@@ -1830,6 +1870,14 @@ class ChatGPTClient:
 
         return False
 
+    async def _open_model_list(self) -> None:
+        """Show the model/version rows, trying the current picker before older layouts."""
+        if await self._click_menu_text("Select model"):
+            return
+        await self._expand_advanced_picker()
+        if not await self._click_menu_text("Select model"):
+            await self._click_menu_text("Model")
+
     async def _expand_advanced_picker(self) -> bool:
         """Expand compact Power menu into Model / Effort rows when needed."""
         for label in ("Show advanced options", "Advanced"):
@@ -1837,6 +1885,29 @@ class ChatGPTClient:
                 await asyncio.sleep(0.3)
                 return True
         return False
+
+    async def _power_max_index(self, power) -> int:
+        """Return the highest Power slider position, defaulting to the four named levels."""
+        try:
+            maximum = await power.locator("[role='slider']").get_attribute("aria-valuemax")
+            return max(0, int(maximum))
+        except Exception:
+            return len(_POWER_LEVEL_LABELS) - 1
+
+    async def _power_level_shown_label(self, power) -> str:
+        """Return the selected level name from the slider description, e.g. 'Medium, 2 of 5.'."""
+        try:
+            text = await power.evaluate(
+                """(el) => {
+                    const id = (el.getAttribute("aria-describedby") || "").split(/\\s+/)[0];
+                    const described = id ? document.getElementById(id) : null;
+                    return (described && described.textContent) || "";
+                }"""
+            )
+        except Exception:
+            return ""
+        match = re.match(r"\s*(.+?),\s*\d+\s+of\s+\d+", str(text or ""))
+        return match.group(1).strip() if match else ""
 
     async def _ensure_advanced_effort(self, option, setting_label: str) -> bool:
         """Select an effort from the current Advanced -> Effort submenu."""
@@ -1847,19 +1918,32 @@ class ChatGPTClient:
             return False
 
         await asyncio.sleep(0.3)
-        power_levels = ("Instant", "Medium", "High", "Extra High")
-        if setting_label in power_levels:
-            power = self._page.locator("[data-reasoning-slider]")
-            if await power.count():
-                current = await power.locator("[role='slider']").get_attribute("aria-valuenow")
+        power = self._page.locator("[data-reasoning-slider]")
+        if await power.count():
+            max_index = await self._power_max_index(power)
+            target = _power_level_index(setting_label, max_index)
+            if target is not None:
+                slider = power.locator("[role='slider']")
+                current = await slider.get_attribute("aria-valuenow")
                 if current is None:
                     return False
-                target = power_levels.index(setting_label)
                 direction = "ArrowRight" if target > int(current) else "ArrowLeft"
                 for _ in range(abs(target - int(current))):
                     await power.press(direction)
-                selected = await power.locator("[role='slider']").get_attribute("aria-valuenow")
-                return selected == str(target)
+                selected = await slider.get_attribute("aria-valuenow")
+                if selected != str(target):
+                    log.warning(
+                        "ChatGPT Power level %s of %s ('%s') could not be selected; "
+                        "it may be locked or rate-limited on this account",
+                        target + 1,
+                        max_index + 1,
+                        setting_label,
+                    )
+                    return False
+                shown = await self._power_level_shown_label(power)
+                if shown:
+                    self._power_ui_labels[normalize_model_token(setting_label)] = shown
+                return True
 
         await self._expand_advanced_picker()
         effort_opened = await self._click_menu_text("Effort")
@@ -2081,7 +2165,7 @@ class ChatGPTClient:
         if target_version_label:
             ordered.append(target_version_label)
         for label in target_labels:
-            match = re.search(r"(?:gpt[- ]*)?((?:[45]\.\d+)|o\d+)", label, flags=re.IGNORECASE)
+            match = re.search(r"(?:gpt[- ]*)?((?:\d+\.\d+)|o\d+)", label, flags=re.IGNORECASE)
             if match:
                 ordered.append(match.group(1))
             ordered.append(label)
@@ -2109,7 +2193,7 @@ class ChatGPTClient:
             if not await self._click_menu_text("Select model"):
                 return False
             selected = await self._page.locator("[role='menuitemradio'][aria-checked='true']").all_text_contents()
-            confirmed = any(target_version_label in label for label in selected)
+            confirmed = any(_version_in_label(target_version_label, label) for label in selected)
             if confirmed:
                 self._last_model_version_label = target_version_label
             return confirmed

@@ -1,14 +1,14 @@
 """
 Model registry helpers for browser-backed Gemini model switching.
 
-Maps public API model IDs (e.g. gemini-3.8-flash, gemini-3.1-pro) to the visible
+Maps public API model IDs (e.g. gemini-4-hydrogen, gemini-4-neon) to the visible
 labels shown in Gemini'\''s model picker (<bard-mode-switcher>).
 """
 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from src.config import Config
 
@@ -45,66 +45,57 @@ class GeminiModelOption:
     public_id: str
     ui_label: str
     alternate_labels: tuple[str, ...] = ()
+    # Thinking level implied by the id when the request sends no reasoning effort.
+    thinking_level: str = ""
+    # Unlisted ids stay accepted for existing clients but are not advertised.
+    listed: bool = True
 
     @property
     def ui_labels(self) -> tuple[str, ...]:
         return (self.ui_label, *self.alternate_labels)
 
 
-# Standard default registry based on live browser captures
+_HYDROGEN = ("4 Hydrogen", ("Hydrogen", "Everyday help"))
+_NEON = ("4 Neon", ("Neon", "Deeper analysis"))
+
+
+def _legacy(public_id: str, target: tuple[str, tuple[str, ...]], thinking_level: str = "") -> GeminiModelOption:
+    return GeminiModelOption(public_id, target[0], target[1], thinking_level=thinking_level, listed=False)
+
+
+# Mode picker checked on December 4, 2026: Auto, 4 Hydrogen (Everyday help),
+# 4 Neon (Deeper analysis) and 4 Carbon (Code & complex work, an Ultra upsell on
+# some plans), plus a separate Thinking level submenu (Low, Medium, High).
 DEFAULT_GEMINI_MODELS: tuple[GeminiModelOption, ...] = (
-    GeminiModelOption(
-        public_id="gemini-3.8-flash",
-        ui_label="3.8 Flash",
-        alternate_labels=("Flash", "Fast", "Fastest answers", "All-around help"),
-    ),
-    GeminiModelOption(
-        public_id="gemini-3.6-flash",
-        ui_label="3.6 Flash",
-        alternate_labels=("Flash", "Fast", "All-around help"),
-    ),
-    GeminiModelOption(
-        public_id="gemini-3.5-flash-lite",
-        ui_label="3.5 Flash-Lite",
-        alternate_labels=("Flash-Lite", "Flash Lite", "Fastest answers"),
-    ),
-    GeminiModelOption(
-        public_id="gemini-3.1-pro",
-        ui_label="3.1 Pro",
-        alternate_labels=("Pro", "Advanced reasoning", "Gemini Advanced", "Advanced"),
-    ),
-    GeminiModelOption(
-        public_id="gemini-extended-thinking",
-        ui_label="Extended thinking",
-        alternate_labels=("Thinking", "Complex problem solving"),
-    ),
-    # Aliases
-    GeminiModelOption(
-        public_id="gemini-flash",
-        ui_label="Flash",
-        alternate_labels=("3.8 Flash", "3.6 Flash"),
-    ),
-    GeminiModelOption(
-        public_id="gemini-pro",
-        ui_label="3.1 Pro",
-        alternate_labels=("Pro", "Advanced reasoning"),
-    ),
-    GeminiModelOption(
-        public_id="gemini-2.0-flash",
-        ui_label="Flash",
-        alternate_labels=("3.8 Flash", "3.6 Flash"),
-    ),
-    GeminiModelOption(
-        public_id="gemini-1.5-flash",
-        ui_label="Flash",
-        alternate_labels=("3.8 Flash", "3.6 Flash"),
-    ),
-    GeminiModelOption(
-        public_id="gemini-1.5-pro",
-        ui_label="3.1 Pro",
-        alternate_labels=("Pro",),
-    ),
+    GeminiModelOption("gemini-auto", "Auto", ("Adapts to your needs",)),
+    GeminiModelOption("gemini-4-hydrogen", *_HYDROGEN),
+    GeminiModelOption("gemini-4-neon", *_NEON),
+    GeminiModelOption("gemini-4-carbon", "4 Carbon", ("Carbon", "Code & complex work")),
+    # Earlier ids, mapped to the closest current mode.
+    _legacy("gemini-3.8-flash", _HYDROGEN),
+    _legacy("gemini-3.6-flash", _HYDROGEN),
+    _legacy("gemini-3.5-flash-lite", _HYDROGEN),
+    _legacy("gemini-flash", _HYDROGEN),
+    _legacy("gemini-2.0-flash", _HYDROGEN),
+    _legacy("gemini-1.5-flash", _HYDROGEN),
+    _legacy("gemini-3.1-pro", _NEON),
+    _legacy("gemini-pro", _NEON),
+    _legacy("gemini-1.5-pro", _NEON),
+    _legacy("gemini-extended-thinking", _NEON, thinking_level="High"),
 )
+
+_THINKING_LEVEL_BY_EFFORT = {
+    "none": "Low",
+    "minimal": "Low",
+    "low": "Low",
+    "medium": "Medium",
+    "high": "High",
+    "xhigh": "High",
+    "extended": "High",
+    "max": "High",
+    "ultra": "High",
+}
+
 
 REASONING_EFFORT_ORDER = ("none", "minimal", "low", "medium", "high", "xhigh", "extended", "max", "ultra")
 
@@ -135,11 +126,7 @@ def _configured_models() -> tuple[GeminiModelOption, ...]:
     known_ids: set[str] = set()
     for model in DEFAULT_GEMINI_MODELS:
         labels = configured.get(model.public_id)
-        models.append(
-            GeminiModelOption(model.public_id, labels[0], labels[1:])
-            if labels
-            else model
-        )
+        models.append(replace(model, ui_label=labels[0], alternate_labels=labels[1:]) if labels else model)
         known_ids.add(model.public_id)
     for public_id, labels in configured.items():
         if public_id not in known_ids:
@@ -176,11 +163,11 @@ def register_discovered_gemini_models(labels: list[str]) -> list[str]:
     }
 
     for label in labels:
-        first_line = label.splitlines()[0].strip() if label else ""
-        if not first_line:
-            continue
+        lines = [line.strip() for line in (label or "").splitlines() if line.strip()]
+        first_line = lines[0] if lines else ""
         norm = normalize_token(first_line)
-        if not norm or norm in known_labels:
+        # Current rows put a description above the model name; skip a row if any line is known.
+        if not norm or any(normalize_token(line) in known_labels for line in lines):
             continue
 
         slug = re.sub(r"[^a-z0-9.]+", "-", first_line.lower()).strip("-")
@@ -208,10 +195,15 @@ def list_gemini_model_ids() -> tuple[str, ...]:
     seen: set[str] = set()
     unique_ids: list[str] = [PUBLIC_GEMINI_BROWSER_MODEL_ID]
     for m in all_models:
-        if m.public_id not in seen:
+        if m.listed and m.public_id not in seen:
             seen.add(m.public_id)
             unique_ids.append(m.public_id)
     return tuple(unique_ids)
+
+
+def gemini_thinking_level(reasoning_effort: str | None) -> str:
+    """Map a request reasoning effort to Gemini's Thinking level label (Low/Medium/High)."""
+    return _THINKING_LEVEL_BY_EFFORT.get(canonical_reasoning_effort(reasoning_effort) or "", "")
 
 
 def resolve_gemini_model(
@@ -219,62 +211,39 @@ def resolve_gemini_model(
     reasoning_effort: str | None = None,
 ) -> GeminiModelOption | None:
     """
-    Resolve a requested model ID and optional reasoning effort to a GeminiModelOption.
+    Resolve a requested model ID to a GeminiModelOption.
+
     Returns None if the requested model means 'use whatever is currently selected in browser'.
+    Reasoning effort no longer selects a model: Gemini exposes it as a separate Thinking level
+    (see gemini_thinking_level). The argument is kept for compatibility.
     """
-    effort = canonical_reasoning_effort(reasoning_effort)
+    if is_auto_model(requested_model):
+        return None
+
     all_models = _configured_models()
-
-    def by_public_id(public_id: str) -> GeminiModelOption:
-        return next(model for model in all_models if model.public_id == public_id)
-
-    thinking_model = by_public_id("gemini-extended-thinking")
-
-    # 1. Explicit reasoning effort takes precedence
-    if effort in {"high", "xhigh", "extended", "max", "ultra"}:
-        return thinking_model
-
     cleaned = (requested_model or "").strip().lower()
     norm_req = normalize_token(cleaned)
 
-    # 2. Check auto model
-    if is_auto_model(requested_model):
-        if effort in {"none", "minimal", "low"}:
-            # Ensure non-thinking Flash is used if auto was requested with low reasoning
-            return by_public_id("gemini-3.8-flash")
-        return None
+    def by_public_id(public_id: str) -> GeminiModelOption | None:
+        return next((model for model in all_models if model.public_id == public_id), None)
 
-    # If low/none reasoning effort requested with a thinking model, downgrade to Pro or Flash
-    if effort in {"none", "minimal", "low"}:
-        if "pro" in norm_req:
-            return by_public_id("gemini-3.1-pro")
-        return by_public_id("gemini-3.8-flash")
-
-    # 3. Exact match by public_id
+    # 1. Exact match by public_id
     for model in all_models:
         if model.public_id == cleaned or normalize_token(model.public_id) == norm_req:
             return model
 
-    # 4. Match by ui_label or alternate_labels
+    # 2. Match by ui_label or alternate_labels
     for model in all_models:
         for label in model.ui_labels:
             if normalize_token(label) == norm_req:
                 return model
 
-    # 5. Partial / substring match
-    if "flashlite" in norm_req or "lite" in norm_req:
-        for model in all_models:
-            if "lite" in model.public_id:
-                return model
+    # 3. Loose names from older clients
     if "thinking" in norm_req:
-        return thinking_model
+        return by_public_id("gemini-extended-thinking")
     if "pro" in norm_req:
-        for model in all_models:
-            if model.public_id == "gemini-3.1-pro":
-                return model
-    if "flash" in norm_req:
-        for model in all_models:
-            if model.public_id == "gemini-3.8-flash":
-                return model
+        return by_public_id("gemini-pro")
+    if "flash" in norm_req or "lite" in norm_req:
+        return by_public_id("gemini-flash")
 
     return None

@@ -143,11 +143,12 @@ Key configuration options:
 ### Supported Models
 
 - `gemini-browser`: Preserves whichever model is currently active in the UI.
-- `gemini-3.8-flash`: Default high-speed multimodal model.
-- `gemini-3.6-flash`: Previous generation Flash model.
-- `gemini-3.5-flash-lite`: Ultra-low latency model.
-- `gemini-3.1-pro`: Advanced reasoning model (requires Google One AI Premium / Gemini Advanced).
-- `gemini-extended-thinking`: Deep reasoning with visible thinking process.
+- `gemini-auto`: Lets Gemini pick a mode for each prompt.
+- `gemini-4-hydrogen`: Everyday mode.
+- `gemini-4-neon`: Deeper analysis mode.
+- `gemini-4-carbon`: Code and complex work (offered as an upgrade on some plans).
+
+Reasoning effort sets Gemini's Thinking level (Low, Medium, High). Earlier ids such as `gemini-3.8-flash` and `gemini-3.1-pro` still work; see the [Gemini provider guide](GEMINI_PROVIDER_GUIDE.md#available-models).
 
 ### Authentication
 

@@ -25,8 +25,8 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(Config.uses_browser())
             model_ids = Config.provider_model_ids()
             self.assertIn(PUBLIC_GEMINI_BROWSER_MODEL_ID, model_ids)
-            self.assertIn("gemini-3.8-flash", model_ids)
-            self.assertIn("gemini-3.1-pro", model_ids)
+            self.assertIn("gemini-4-hydrogen", model_ids)
+            self.assertIn("gemini-4-neon", model_ids)
             self.assertEqual(Config.default_model_id(), Config.GEMINI_DEFAULT_MODEL)
             self.assertTrue(Config.supports_image_generation())
 
@@ -91,8 +91,8 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
             response = await openai_routes.list_models()
             model_ids = [m.id for m in response.data]
             self.assertIn(PUBLIC_GEMINI_BROWSER_MODEL_ID, model_ids)
-            self.assertIn("gemini-3.8-flash", model_ids)
-            self.assertIn("gemini-3.1-pro", model_ids)
+            self.assertIn("gemini-4-hydrogen", model_ids)
+            self.assertIn("gemini-4-neon", model_ids)
             for m in response.data:
                 self.assertEqual(m.owned_by, "google")
 
@@ -296,27 +296,77 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
             mock_client.delete_thread.assert_any_await("gem-thread-1")
             mock_client.delete_thread.assert_any_await("gem-thread-2")
 
-    async def test_gemini_client_switch_model_with_reasoning_effort(self) -> None:
-        mock_page = MagicMock()
-        mock_page.click = AsyncMock()
-        mock_page.wait_for_selector = AsyncMock()
-        mock_page.keyboard = MagicMock()
-        mock_page.keyboard.press = AsyncMock()
+    @staticmethod
+    def _thinking_level_page(checked: str = "Low") -> tuple[MagicMock, dict[str, AsyncMock]]:
+        """Mode picker whose Thinking level submenu offers Low/Medium/High."""
+        page = MagicMock()
+        page.click = AsyncMock()
+        page.wait_for_selector = AsyncMock()
+        page.keyboard = MagicMock()
+        page.keyboard.press = AsyncMock()
+        header = AsyncMock()
+        header.get_attribute = AsyncMock(return_value="ng-menu-1")
+        page.query_selector = AsyncMock(return_value=header)
+        options: dict[str, AsyncMock] = {}
+        for name, detail in (("Low", "Fast and efficient"), ("Medium", "Balanced depth"), ("High", "Extra thorough")):
+            option = AsyncMock()
+            option.inner_text = AsyncMock(return_value=f" {name}\n{detail}")
+            option.get_attribute = AsyncMock(return_value="true" if name == checked else "false")
+            options[name] = option
+        page.query_selector_all = AsyncMock(return_value=list(options.values()))
+        return page, options
 
-        item_el = AsyncMock()
-        item_el.inner_text = AsyncMock(return_value="Extended thinking\nComplex problem solving")
-        item_el.click = AsyncMock()
-
-        mock_page.query_selector_all = AsyncMock(return_value=[item_el])
-
-        client = GeminiClient(mock_page)
-        client.get_current_model = AsyncMock(side_effect=["3.8 Flash", "Extended thinking"])
+    async def test_gemini_client_reasoning_effort_sets_thinking_level(self) -> None:
+        page, options = self._thinking_level_page(checked="Low")
+        client = GeminiClient(page)
         client._find_selector = AsyncMock(return_value="button[data-test-id='bard-mode-menu-button']")
 
         with patch("asyncio.sleep", new_callable=AsyncMock):
-            switched = await client.switch_model("gemini-browser", reasoning_effort="high")
-            self.assertTrue(switched)
-            item_el.click.assert_awaited_once()
+            self.assertTrue(await client.switch_model("gemini-browser", reasoning_effort="high"))
+
+        options["High"].click.assert_awaited_once()
+        options["Low"].click.assert_not_awaited()
+        page.query_selector_all.assert_awaited_with("[id='ng-menu-1'] [role='menuitemradio']")
+
+    async def test_gemini_client_keeps_checked_thinking_level(self) -> None:
+        page, options = self._thinking_level_page(checked="Medium")
+        client = GeminiClient(page)
+        client._find_selector = AsyncMock(return_value="button[data-test-id='bard-mode-menu-button']")
+
+        with patch("asyncio.sleep", new_callable=AsyncMock):
+            self.assertTrue(await client.switch_model("gemini-browser", reasoning_effort="medium"))
+
+        for option in options.values():
+            option.click.assert_not_awaited()
+
+    async def test_gemini_client_extended_thinking_id_selects_neon_and_high(self) -> None:
+        client = GeminiClient(MagicMock())
+        client._select_model = AsyncMock(return_value=True)
+        client._ensure_thinking_level = AsyncMock(return_value=True)
+
+        self.assertTrue(await client.switch_model("gemini-extended-thinking"))
+
+        self.assertEqual(client._select_model.await_args.args[0].ui_label, "4 Neon")
+        client._ensure_thinking_level.assert_awaited_once_with("High")
+
+    async def test_gemini_client_switch_model_matches_name_below_description(self) -> None:
+        mock_page = MagicMock()
+        mock_page.click = AsyncMock()
+        mock_page.wait_for_selector = AsyncMock()
+        hydrogen = AsyncMock()
+        hydrogen.inner_text = AsyncMock(return_value=" Everyday help \n4 Hydrogen")
+        neon = AsyncMock()
+        neon.inner_text = AsyncMock(return_value=" Deeper analysis \n4 Neon")
+        mock_page.query_selector_all = AsyncMock(return_value=[hydrogen, neon])
+
+        client = GeminiClient(mock_page)
+        client.get_current_model = AsyncMock(side_effect=["Hydrogen", "Neon"])
+        client._find_selector = AsyncMock(return_value="button[data-test-id='bard-mode-menu-button']")
+        with patch("asyncio.sleep", new_callable=AsyncMock):
+            self.assertTrue(await client.switch_model("gemini-4-neon"))
+
+        hydrogen.click.assert_not_awaited()
+        neon.click.assert_awaited_once()
 
     async def test_gemini_client_switch_model_does_not_cross_match_versions(self) -> None:
         mock_page = MagicMock()
@@ -331,7 +381,8 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
         client = GeminiClient(mock_page)
         client.get_current_model = AsyncMock(side_effect=["3.6 Flash", "3.8 Flash"])
         client._find_selector = AsyncMock(return_value="button[data-test-id='bard-mode-menu-button']")
-        with patch("asyncio.sleep", new_callable=AsyncMock):
+        with patch.object(Config, "GEMINI_MODEL_ALIASES", "gemini-3.8-flash=3.8 Flash|Flash"), \
+             patch("asyncio.sleep", new_callable=AsyncMock):
             self.assertTrue(await client.switch_model("gemini-3.8-flash"))
 
         older.click.assert_not_awaited()
@@ -341,15 +392,18 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
         mock_page = MagicMock()
         mock_page.click = AsyncMock()
         mock_page.wait_for_selector = AsyncMock()
+        mock_page.keyboard = MagicMock()
+        mock_page.keyboard.press = AsyncMock()
         item = AsyncMock()
-        item.inner_text = AsyncMock(return_value="3.8 Flash")
+        item.inner_text = AsyncMock(return_value="Code & complex work\n4 Carbon")
         mock_page.query_selector_all = AsyncMock(return_value=[item])
         client = GeminiClient(mock_page)
-        client.get_current_model = AsyncMock(side_effect=["3.6 Flash", "3.6 Flash"])
+        client.get_current_model = AsyncMock(side_effect=["Hydrogen", "Hydrogen"])
         client._find_selector = AsyncMock(return_value="model-switcher")
 
         with patch("asyncio.sleep", new_callable=AsyncMock):
-            self.assertFalse(await client.switch_model("gemini-3.8-flash"))
+            self.assertFalse(await client.switch_model("gemini-4-carbon"))
+        mock_page.keyboard.press.assert_awaited_with("Escape")
 
     async def test_openai_tool_payload_uses_gemini_detector(self) -> None:
         mock_page = MagicMock()

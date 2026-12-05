@@ -105,23 +105,23 @@ MimicGate Gateway uses a persistent browser profile. You only need to log in onc
 
 ## Available Models
 
-MimicGate interacts directly with Gemini's model switcher (`<bard-mode-switcher>`) to select the requested model before submitting prompts.
+MimicGate interacts directly with Gemini's model switcher (`<bard-mode-switcher>`) to select the requested model before submitting prompts. The mode picker checked on December 4, 2026 lists `Auto`, `4 Hydrogen`, `4 Neon`, and `4 Carbon`, plus a separate **Thinking level** submenu (`Low`, `Medium`, `High`). Availability varies by Google account and plan.
 
 | Public Model ID | UI Menu Label | Description |
 |---|---|---|
 | `gemini-browser` | *(Active UI selection)* | Preserves whichever model is currently selected in the browser UI (default). |
-| `gemini-3.8-flash` | `3.8 Flash` / `Flash` | Default high-speed multimodal model. |
-| `gemini-3.6-flash` | `3.6 Flash` | Previous generation Flash model. |
-| `gemini-3.5-flash-lite` | `3.5 Flash-Lite` | Ultra-low latency lightweight model. |
-| `gemini-3.1-pro` | `3.1 Pro` / `Advanced` | Advanced reasoning model (requires Google One AI Premium / Gemini Advanced). |
-| `gemini-extended-thinking` | `Extended thinking` | Deep reasoning with visible chain-of-thought. |
+| `gemini-auto` | `Auto` | Lets Gemini pick a mode for each prompt. |
+| `gemini-4-hydrogen` | `4 Hydrogen` (Everyday help) | Everyday mode. |
+| `gemini-4-neon` | `4 Neon` (Deeper analysis) | Deeper analysis mode. |
+| `gemini-4-carbon` | `4 Carbon` (Code & complex work) | Code and complex work. Offered as an upgrade on plans without access, so selecting it fails there. |
 
 ### Model Aliases
 
-The following aliases are pre-configured:
+Earlier ids still work but are no longer listed by `/v1/models`. They map to the closest current mode:
 
-- `gemini-flash`, `gemini-2.0-flash`, `gemini-1.5-flash` map to Flash (`gemini-3.8-flash`).
-- `gemini-pro`, `gemini-1.5-pro` map to `3.1 Pro` (`gemini-3.1-pro`).
+- `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite`, `gemini-flash`, `gemini-2.0-flash`, `gemini-1.5-flash` select `4 Hydrogen`.
+- `gemini-3.1-pro`, `gemini-pro`, `gemini-1.5-pro` select `4 Neon`.
+- `gemini-extended-thinking` selects `4 Neon` with the **High** Thinking level.
 
 ### Auto-Model Fallbacks
 
@@ -164,12 +164,13 @@ Format: `public_id=Primary Label|Alternate Label 1|Alternate Label 2`. Multiple 
 
 ## Reasoning Effort
 
-Gemini supports reasoning effort mapping via the `reasoning_effort` parameter in Chat Completions or Responses requests.
+Gemini supports reasoning effort via the `reasoning_effort` parameter in Chat Completions or Responses requests. It sets the mode picker's **Thinking level** for the selected mode and no longer switches models:
 
-- **High reasoning levels** (`high`, `xhigh`, `extended`, `max`, `ultra`, `thinking`, `deep`, `complex`):
-  Automatically select `gemini-extended-thinking`.
-- **Low / disabled reasoning levels** (`none`, `minimal`, `low`, `off`, `disabled`, `min`):
-  Downgrade reasoning models to standard `gemini-3.1-pro` or `gemini-3.8-flash`.
+- `none`, `minimal`, `low`, `off`, `disabled`, `min` select **Low**.
+- `medium`, `med`, `standard` select **Medium**.
+- `high`, `xhigh`, `extended`, `max`, `ultra`, `thinking`, `deep`, `complex` select **High**.
+
+With `gemini-browser`, only the Thinking level changes and the selected mode is kept. If the picker offers no Thinking level for the current mode, MimicGate logs this and continues with Gemini's default.
 
 Example:
 
@@ -193,10 +194,10 @@ The following environment variables control Gemini provider behavior:
 | Variable | Default | Purpose |
 |---|---|---|
 | `PROVIDER` | `chatgpt` | Set to `gemini` to activate the Gemini provider. |
-| `GEMINI_URL` | `https://gemini.google.com` | Base URL for Gemini web interface. |
+| `GEMINI_URL` | `https://gemini.google.com` | Base URL for Gemini web interface. For a signed-in account other than the first, include its account path, for example `https://gemini.google.com/u/2` (a trailing `/app` is also accepted). |
 | `GEMINI_DEFAULT_MODEL` | `gemini-browser` | Model to use when none is specified or when `gemini-browser` is requested. |
 | `GEMINI_MODEL_FALLBACK` | `true` | When `true`, unrecognized model IDs fall back to `GEMINI_DEFAULT_MODEL`. When `false`, returns HTTP 400. |
-| `GEMINI_MODEL_ALIASES` | *(Pre-configured defaults)* | Comma-separated list mapping custom API model IDs to visible UI labels. |
+| `GEMINI_MODEL_ALIASES` | *(empty; built-in map)* | Comma-separated list mapping API model IDs to visible UI labels. Entries override or add to the built-in map. |
 | `GEMINI_MODEL_DISCOVERY_TTL_SECONDS` | `3600` | How long to cache dynamically discovered model options from the UI. |
 | `GEMINI_LONG_PROMPT_FALLBACK` | `attachment` | Fallback method when prompts exceed UI limits (`attachment` or `error`). |
 | `GEMINI_LONG_PROMPT_THRESHOLD` | `0` | Character threshold for attachment fallback (`0` = auto-detected). |
@@ -215,7 +216,7 @@ from openai import OpenAI
 client = OpenAI(base_url="http://localhost:8650/v1", api_key="dummy123")
 
 response = client.chat.completions.create(
-    model="gemini-3.8-flash",
+    model="gemini-4-hydrogen",
     messages=[
         {"role": "system", "content": "You are a concise assistant."},
         {"role": "user", "content": "Explain quantum computing in one sentence."}
@@ -265,7 +266,7 @@ To use Gemini with Cline or OpenCode:
 1. Set the API provider to **OpenAI Compatible**.
 2. Base URL: `http://localhost:8650/cline/v1`
 3. API Key: your `MIMICGATE_API_KEY` (e.g. `dummy123`).
-4. Model ID: `gemini-browser` or `gemini-3.8-flash`.
+4. Model ID: `gemini-browser` or `gemini-4-hydrogen`.
 
 MimicGate maintains conversation continuity and tab affinity for Cline requests automatically.
 

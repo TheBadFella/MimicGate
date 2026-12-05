@@ -82,7 +82,10 @@ _CONVERSATION_SNAPSHOT_JS = r"""
         return Boolean(el.closest("._tableContainer, ._tableWrapper, table")) ||
             label.includes("copy table");
     };
-    const isTurnCopyButton = (el) => !isCodeCopyButton(el) && !isTableCopyButton(el);
+    // "Copy message" now belongs to the user's prompt; never treat a copy control
+    // inside a user unit as the assistant's completion signal.
+    const isUserCopyButton = (el) => Boolean(el && el.closest('[data-content-search-unit-key$=":user"]'));
+    const isTurnCopyButton = (el) => !isCodeCopyButton(el) && !isTableCopyButton(el) && !isUserCopyButton(el);
 
     const findTurnCopyButton = (root) => {
         if (root.matches('[data-content-search-unit-key$=":assistant"]')) {
@@ -175,6 +178,7 @@ _CONVERSATION_SNAPSHOT_JS = r"""
 
     const bestTextFor = (root, role) => {
         const selectors = role === "assistant" ? [
+            "[data-response-body]",
             '[data-message-author-role="assistant"] .markdown',
             '[data-message-author-role="assistant"] .prose',
             '[data-message-author-role="assistant"]',
@@ -251,6 +255,9 @@ _CONVERSATION_SNAPSHOT_JS = r"""
     const roots = Array.from(rootSet)
         .filter((el) => document.documentElement.contains(el))
         .map((el) => ({ el, rect: el.getBoundingClientRect(), role: roleOf(el) }))
+        // ChatGPT keeps the previous conversation mounted under display:none after
+        // in-app navigation; its 0x0 turns would otherwise sort as the latest.
+        .filter((item) => item.rect.width > 0 || item.rect.height > 0)
         .filter((item) => item.role === "assistant" || item.role === "user")
         .sort((a, b) => a.rect.top - b.rect.top || a.rect.left - b.rect.left);
 
@@ -392,7 +399,10 @@ _CLICK_LATEST_COPY_BUTTON_JS = r"""
         return Boolean(el.closest("._tableContainer, ._tableWrapper, table")) ||
             label.includes("copy table");
     };
-    const isTurnCopyButton = (el) => !isCodeCopyButton(el) && !isTableCopyButton(el);
+    // "Copy message" now belongs to the user's prompt; never treat a copy control
+    // inside a user unit as the assistant's completion signal.
+    const isUserCopyButton = (el) => Boolean(el && el.closest('[data-content-search-unit-key$=":user"]'));
+    const isTurnCopyButton = (el) => !isCodeCopyButton(el) && !isTableCopyButton(el) && !isUserCopyButton(el);
     const findTurnCopyButton = (root) => {
         if (root.matches('[data-content-search-unit-key$=":assistant"]')) {
             const turn = root.closest('[data-content-search-turn-key]');
@@ -435,6 +445,7 @@ _CLICK_LATEST_COPY_BUTTON_JS = r"""
     };
     const bestTextFor = (root, role) => {
         const selectors = role === "assistant" ? [
+            "[data-response-body]",
             '[data-message-author-role="assistant"] .markdown',
             '[data-message-author-role="assistant"] .prose',
             '[data-message-author-role="assistant"]',
@@ -485,6 +496,9 @@ _CLICK_LATEST_COPY_BUTTON_JS = r"""
     }
     const roots = Array.from(rootSet)
         .map((el) => ({ el, rect: el.getBoundingClientRect(), role: roleOf(el) }))
+        // ChatGPT keeps the previous conversation mounted under display:none after
+        // in-app navigation; its 0x0 turns would otherwise sort as the latest.
+        .filter((item) => item.rect.width > 0 || item.rect.height > 0)
         .filter((item) => item.role === "assistant")
         .sort((a, b) => a.rect.top - b.rect.top || a.rect.left - b.rect.left);
     const turns = [];
@@ -605,6 +619,9 @@ _LATEST_IMAGE_EXTRACTION_JS = r"""
     }
     const roots = Array.from(rootSet)
         .map((el) => ({ el, rect: el.getBoundingClientRect(), role: roleOf(el) }))
+        // ChatGPT keeps the previous conversation mounted under display:none after
+        // in-app navigation; its 0x0 turns would otherwise sort as the latest.
+        .filter((item) => item.rect.width > 0 || item.rect.height > 0)
         .filter((item) => item.role === "assistant" && hasGeneratedImage(item.el))
         .sort((a, b) => a.rect.top - b.rect.top || a.rect.left - b.rect.left);
     const turns = [];
