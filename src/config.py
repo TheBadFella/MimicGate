@@ -60,10 +60,8 @@ class Config:
     GEMINI_URL: str = os.getenv("GEMINI_URL", "https://gemini.google.com")
     GEMINI_DEFAULT_MODEL: str = os.getenv("GEMINI_DEFAULT_MODEL", "gemini-browser")
     GEMINI_MODEL_FALLBACK: bool = os.getenv("GEMINI_MODEL_FALLBACK", "true").lower() == "true"
-    GEMINI_MODEL_ALIASES: str = os.getenv(
-        "GEMINI_MODEL_ALIASES",
-        "gemini-3.8-flash=3.8 Flash|Flash,gemini-3.6-flash=3.6 Flash|Flash,gemini-3.5-flash-lite=3.5 Flash-Lite,gemini-3.1-pro=3.1 Pro|Pro,gemini-extended-thinking=Extended thinking|Thinking",
-    )
+    # Optional overrides; the built-in map lives in src/gemini/model_registry.py.
+    GEMINI_MODEL_ALIASES: str = os.getenv("GEMINI_MODEL_ALIASES", "")
     GEMINI_MODEL_DISCOVERY_TTL_SECONDS: int = max(
         60, int(os.getenv("GEMINI_MODEL_DISCOVERY_TTL_SECONDS", "3600"))
     )
@@ -89,11 +87,11 @@ class Config:
     CHATGPT_APP_REASONING_EFFORTS: str = os.getenv("CHATGPT_APP_REASONING_EFFORTS", "")
     CHATGPT_MODEL_ALIASES: str = os.getenv(
         "CHATGPT_MODEL_ALIASES",
-        "gpt-5.6-sol=GPT-5.6 Sol|5.6 Sol|Instant,gpt-5.6-sol-medium=GPT-5.6 Sol|5.6 Sol,gpt-5.6-sol-high=GPT-5.6 Sol|5.6 Sol,gpt-5.6-sol-extra-high=GPT-5.6 Sol|5.6 Sol,gpt-5.6-sol-pro=GPT-5.6 Sol|5.6 Sol|Pro,gpt-5.5=GPT-5.5|5.5,gpt-5.5-medium=GPT-5.5|5.5,gpt-5.5-high=GPT-5.5|5.5,gpt-5.5-thinking=GPT-5.5|5.5|Thinking|5.5 Thinking,gpt-5.5-extra-high=GPT-5.5|5.5,gpt-5.5-pro=GPT-5.5|5.5|5.5 Pro",
+        "gpt-6.2=GPT-6.2|6.2|Instant,gpt-6.2-medium=GPT-6.2|6.2,gpt-6.2-high=GPT-6.2|6.2|Thinking,gpt-6.2-extra-high=GPT-6.2|6.2,gpt-6.2-pro=GPT-6.2|6.2|Pro,gpt-6=GPT-6,gpt-6-medium=GPT-6,gpt-6-high=GPT-6,gpt-6-extra-high=GPT-6,gpt-6-pro=GPT-6",
     )
     CHATGPT_MODEL_SETTINGS: str = os.getenv(
         "CHATGPT_MODEL_SETTINGS",
-        "gpt-5.6-sol=Instant,gpt-5.6-sol-medium=Medium,gpt-5.6-sol-high=High,gpt-5.6-sol-extra-high=Extra High,gpt-5.6-sol-pro=Pro,gpt-5.5=Instant,gpt-5.5-medium=Medium,gpt-5.5-high=High,gpt-5.5-thinking=High,gpt-5.5-extra-high=Extra High,gpt-5.5-pro=Pro",
+        "gpt-6.2=Instant,gpt-6.2-medium=Medium,gpt-6.2-high=High,gpt-6.2-extra-high=Extra High,gpt-6.2-pro=Pro,gpt-6=Instant,gpt-6-medium=Medium,gpt-6-high=High,gpt-6-extra-high=Extra High,gpt-6-pro=Pro",
     )
     CHATGPT_MODEL_SWITCH_TIMEOUT: int = int(os.getenv("CHATGPT_MODEL_SWITCH_TIMEOUT", "10000"))
     CHATGPT_MODEL_SWITCH_STRICT: bool = os.getenv("CHATGPT_MODEL_SWITCH_STRICT", "false").lower() == "true"

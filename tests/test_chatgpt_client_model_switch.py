@@ -37,7 +37,7 @@ if "pydantic" not in sys.modules and importlib.util.find_spec("pydantic") is Non
     pydantic_mod.Field = _Field
     sys.modules["pydantic"] = pydantic_mod
 
-from src.chatgpt.client import ChatGPTClient
+from src.chatgpt.client import ChatGPTClient, _version_in_label
 from src.chatgpt.model_registry import clear_discovered_models, list_reasoning_labels
 from src.config import Config
 
@@ -203,9 +203,17 @@ class _AdvancedEffortClient(ChatGPTClient):
 
 
 class _CurrentPickerPage(_FakePage):
-    def __init__(self) -> None:
+    """December 2026 picker: five Power positions, the top one optionally locked."""
+
+    def __init__(
+        self,
+        labels: tuple[str, ...] = ("Instant", "Medium", "High", "Extra High", "Pro"),
+        locked: int | None = None,
+    ) -> None:
         super().__init__()
         self.power = 1
+        self.labels = labels
+        self.locked = locked
 
     def locator(self, selector: str):
         return _CurrentPickerLocator(self, selector)
@@ -223,10 +231,17 @@ class _CurrentPickerLocator:
         return _CurrentPickerLocator(self.page, selector)
 
     async def get_attribute(self, name: str) -> str:
+        if name == "aria-valuemax":
+            return str(len(self.page.labels) - 1)
         return str(self.page.power)
 
     async def press(self, key: str) -> None:
-        self.page.power += 1 if key == "ArrowRight" else -1
+        target = self.page.power + (1 if key == "ArrowRight" else -1)
+        if target != self.page.locked:
+            self.page.power = target
+
+    async def evaluate(self, _script: str) -> str:
+        return f"{self.page.labels[self.page.power]}, {self.page.power + 1} of {len(self.page.labels)}."
 
     async def all_text_contents(self) -> list[str]:
         return ["GPT-5.5"]
@@ -275,9 +290,57 @@ class ChatGPTClientModelSwitchTests(unittest.IsolatedAsyncioTestCase):
         try:
             with patch("src.chatgpt.client.asyncio.sleep", _noop_sleep):
                 self.assertEqual(await client.discover_available_models(force=True), ["GPT-5.5"])
+            self.assertEqual(list_reasoning_labels("gpt-5.5"), ("Instant", "Medium", "High", "Extra High", "Pro"))
+        finally:
+            clear_discovered_models()
+
+    async def test_four_position_power_slider_discovers_four_levels(self) -> None:
+        client = _CurrentPickerClient(_CurrentPickerPage(labels=("Instant", "Medium", "High", "Extra High")))  # type: ignore[arg-type]
+        try:
+            with patch("src.chatgpt.client.asyncio.sleep", _noop_sleep):
+                await client.discover_available_models(force=True)
             self.assertEqual(list_reasoning_labels("gpt-5.5"), ("Instant", "Medium", "High", "Extra High"))
         finally:
             clear_discovered_models()
+
+    async def test_top_power_requests_select_last_position_and_confirm_shown_label(self) -> None:
+        for requested in ("Pro", "Max", "Ultra"):
+            page = _CurrentPickerPage(labels=("Instant", "Medium", "High", "Extra High", "Turbo"))
+            client = _CurrentPickerClient(page)  # type: ignore[arg-type]
+            option = types.SimpleNamespace(ui_label="GPT-6.2", ui_labels=("GPT-6.2",))
+            with patch("src.chatgpt.client.asyncio.sleep", _noop_sleep):
+                self.assertTrue(await client._ensure_advanced_effort(option, requested))
+            self.assertEqual(page.power, 4, requested)
+            self.assertEqual(client._model_confirmation_labels(option, requested)[0], "Turbo")
+
+    async def test_locked_top_power_level_fails_without_claiming_success(self) -> None:
+        page = _CurrentPickerPage(locked=4)
+        client = _CurrentPickerClient(page)  # type: ignore[arg-type]
+        with patch("src.chatgpt.client.asyncio.sleep", _noop_sleep):
+            self.assertFalse(await client._ensure_advanced_effort(types.SimpleNamespace(ui_label="GPT-6.2"), "Pro"))
+        self.assertEqual(page.power, 3)
+        self.assertEqual(client._power_ui_labels, {})
+
+    async def test_pro_maps_to_extra_high_on_four_position_slider(self) -> None:
+        page = _CurrentPickerPage(labels=("Instant", "Medium", "High", "Extra High"))
+        client = _CurrentPickerClient(page)  # type: ignore[arg-type]
+        with patch("src.chatgpt.client.asyncio.sleep", _noop_sleep):
+            self.assertTrue(await client._ensure_advanced_effort(types.SimpleNamespace(ui_label="GPT-6"), "Pro"))
+        self.assertEqual(page.power, 3)
+
+    def test_version_labels_cover_whole_number_models(self) -> None:
+        client = ChatGPTClient(_FakePage())  # type: ignore[arg-type]
+        for public_id, version in (("gpt-6", "6"), ("gpt-6-high", "6"), ("gpt-6.2-pro", "6.2"), ("gpt-4o", ""), ("gpt-4.1-mini", "4.1")):
+            option = types.SimpleNamespace(public_id=public_id)
+            self.assertEqual(client._model_version_label_for_option(option), version, public_id)
+
+    def test_version_match_does_not_confuse_6_with_6_2(self) -> None:
+        self.assertTrue(_version_in_label("6", "GPT-6"))
+        self.assertFalse(_version_in_label("6", "GPT-6.2"))
+        self.assertTrue(_version_in_label("6.2", "GPT-6.2"))
+        self.assertTrue(_version_in_label("5.6", "GPT-5.6 Leaving on December 23"))
+        self.assertFalse(_version_in_label("5", "GPT-5.6"))
+        self.assertFalse(_version_in_label("6", "Latest"))
 
     def test_bind_page_reuses_verified_model_state_for_same_tab(self) -> None:
         root = ChatGPTClient(_FakePage())  # type: ignore[arg-type]

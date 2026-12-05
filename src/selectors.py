@@ -15,6 +15,7 @@ class Selectors:
     # ── Chat input ──────────────────────────────────────────────
     CHAT_INPUT = [
         "div[contenteditable='true'][aria-label='Ask ChatGPT']",
+        "[data-composer-input] div[contenteditable='true']",
         "#prompt-textarea",
         "div[contenteditable='true'][id='prompt-textarea']",
         "div[contenteditable='true']",
@@ -33,6 +34,7 @@ class Selectors:
     # Model picker trigger in ChatGPT's composer/header.
     MODEL_PICKER_BUTTON = [
         "button[aria-label='Select ChatGPT model']",
+        "[data-composer-model-picker] button[aria-haspopup='menu']",
         "button[data-testid='model-switcher-dropdown-button']",
         "button[aria-haspopup='menu']:has-text('Instant')",
         "button[aria-haspopup='menu']:has-text('Thinking')",
@@ -47,6 +49,8 @@ class Selectors:
 
     # ── Assistant response messages ─────────────────────────────
     ASSISTANT_MESSAGE = [
+        "[data-chatgpt-assistant-response]",
+        "[data-content-search-unit-key$=':assistant']",
         "div[data-message-author-role='assistant']",
         "[data-message-author-role='assistant']",
         "[data-testid^='conversation-turn-'] [data-message-author-role='assistant']",
@@ -87,6 +91,7 @@ class Selectors:
 
     # ── Markdown content inside assistant message ───────────────
     ASSISTANT_MARKDOWN = [
+        "[data-chatgpt-assistant-response] [data-response-body]",
         "div[data-message-author-role='assistant'] .markdown",
         "div[data-message-author-role='assistant'] .prose",
         "section[data-turn='assistant'] .markdown",
@@ -104,12 +109,12 @@ class Selectors:
     # after the full response has been generated.
     # Keep this ordered from the most specific current label to legacy
     # fallbacks. Avoid bare/generic "copy" selectors that can match code or
-    # table copy controls inside an assistant turn.
+    # table copy controls inside an assistant turn. "Copy message" is the
+    # user's prompt copy control in the current UI, so it is not listed.
     COPY_BUTTON = [
         "button[aria-label='Copy response']",
         "button[data-testid='copy-turn-action-button']",
         "button[data-testid*='copy-turn' i]",
-        "button[aria-label='Copy message']",
         "button[aria-label='Copy']",
     ]
 

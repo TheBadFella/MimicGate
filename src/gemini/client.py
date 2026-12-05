@@ -29,6 +29,7 @@ from src.gemini.detector import (
 )
 from src.gemini.model_registry import (
     GeminiModelOption,
+    gemini_thinking_level,
     list_gemini_model_ids,
     normalize_token,
     register_discovered_gemini_models,
@@ -38,6 +39,12 @@ from src.gemini.selectors import GeminiSelectors
 from src.log import setup_logging
 
 log = setup_logging("gemini_client")
+
+
+def _gemini_app_url() -> str:
+    """Return the Gemini app URL, accepting GEMINI_URL with or without /u/<n> and /app."""
+    base = (Config.GEMINI_URL or "https://gemini.google.com").rstrip("/")
+    return base if base.endswith("/app") else f"{base}/app"
 
 
 class GeminiClient:
@@ -301,55 +308,70 @@ class GeminiClient:
 
     async def switch_model(self, model_request: str, reasoning_effort: str | None = None) -> bool:
         """
-        Switch the model via Gemini's mode switcher (<bard-mode-switcher>).
-        Returns True if already on the model or successfully switched.
+        Select the requested mode and Thinking level via Gemini's mode switcher.
+
+        Reasoning effort maps to the picker's separate Thinking level (Low/Medium/High);
+        an id such as gemini-extended-thinking implies High when no effort is sent.
+        Returns True if the requested state is already active or was selected.
         """
-        resolved: GeminiModelOption | None = resolve_gemini_model(model_request, reasoning_effort=reasoning_effort)
-        if not resolved:
-            log.debug(
-                f"Model request '{model_request}' (reasoning={reasoning_effort}) "
-                f"resolves to current browser model; no switch needed"
-            )
+        resolved: GeminiModelOption | None = resolve_gemini_model(model_request)
+        level = gemini_thinking_level(reasoning_effort) or (resolved.thinking_level if resolved else "")
+        if not resolved and not level:
+            log.debug(f"Model request '{model_request}' resolves to current browser model; no switch needed")
             return True
 
-        current = await self.get_current_model()
-        # Check if already active
-        if self._model_label_matches(resolved, current):
-            log.debug(f"Already on target model '{resolved.ui_label}' (UI shows '{current}')")
-            return True
+        ok = await self._select_model(resolved) if resolved else True
+        if ok and level:
+            ok = await self._ensure_thinking_level(level)
+        return ok
 
-        log.info(f"Switching model from '{current}' to '{resolved.ui_label}'...")
-
-        # 1. Click mode switcher button to open menu
+    async def _open_mode_menu(self) -> bool:
         switcher_btn = await self._find_selector(GeminiSelectors.MODEL_SWITCHER_BUTTON, "mode switcher button")
         if not switcher_btn:
             log.warning("Could not find mode switcher button; skipping switch")
             return False
-
         await self._page.click(switcher_btn)
         await asyncio.sleep(0.5)
-
-        # 2. Wait for menu panel to open
         for panel_sel in GeminiSelectors.MODEL_MENU_PANEL:
             try:
                 await self._page.wait_for_selector(panel_sel, timeout=3000, state="visible")
                 break
             except Exception:
                 continue
+        return True
 
-        # 3. Find target menu item
+    async def _model_menu_items(self) -> list:
+        """Return the mode rows, using the first selector that matches anything."""
+        for selector in GeminiSelectors.MODEL_MENU_ITEMS:
+            try:
+                items = await self._page.query_selector_all(selector)
+            except Exception:
+                continue
+            if items:
+                return items
+        return []
+
+    async def _select_model(self, resolved: GeminiModelOption) -> bool:
+        current = await self.get_current_model()
+        if self._model_label_matches(resolved, current):
+            log.debug(f"Already on target model '{resolved.ui_label}' (UI shows '{current}')")
+            return True
+
+        log.info(f"Switching model from '{current}' to '{resolved.ui_label}'...")
+        if not await self._open_mode_menu():
+            return False
+
         clicked = False
         try:
-            items = await self._page.query_selector_all(", ".join(GeminiSelectors.MODEL_MENU_ITEMS))
-            ranked: list[tuple[int, object, str]] = []
-            for item in items:
+            ranked: list[tuple[int, int, object, str]] = []
+            for position, item in enumerate(await self._model_menu_items()):
                 item_text = (await item.inner_text()).strip()
                 score = self._model_match_score(resolved, item_text)
                 if score is not None:
-                    ranked.append((score, item, item_text))
+                    ranked.append((score, position, item, item_text))
             if ranked:
-                _, item, item_text = min(ranked, key=lambda candidate: candidate[0])
-                log.info(f"Clicking menu option: {item_text.splitlines()[0]}")
+                _, _, item, item_text = min(ranked, key=lambda candidate: candidate[:2])
+                log.info(f"Clicking menu option: {' / '.join(item_text.split())}")
                 await item.click()
                 clicked = True
         except Exception as e:
@@ -357,7 +379,6 @@ class GeminiClient:
 
         if not clicked:
             log.warning(f"Could not find menu item for '{resolved.ui_label}'; closing menu")
-            # Click outside to dismiss menu
             await self._page.keyboard.press("Escape")
             return False
 
@@ -365,23 +386,74 @@ class GeminiClient:
         new_model = await self.get_current_model()
         if not self._model_label_matches(resolved, new_model):
             log.warning(
-                "Gemini model selection did not stick: requested '%s', UI shows '%s'",
+                "Gemini model selection did not stick: requested '%s', UI shows '%s' "
+                "(the mode may need a higher plan)",
                 resolved.ui_label,
                 new_model,
             )
+            await self._page.keyboard.press("Escape")
             return False
         log.info(f"Switched model. Active model is now: '{new_model}'")
         return True
 
+    async def _ensure_thinking_level(self, level: str) -> bool:
+        """Select Low/Medium/High in the mode picker's Thinking level submenu."""
+        if not await self._open_mode_menu():
+            return False
+        try:
+            header = None
+            for selector in GeminiSelectors.THINKING_LEVEL_MENU_ITEM:
+                try:
+                    header = await self._page.query_selector(selector)
+                except Exception:
+                    header = None
+                if header:
+                    break
+            if not header:
+                log.info("Gemini mode picker offers no Thinking level for this mode; keeping its default")
+                await self._page.keyboard.press("Escape")
+                return True
+
+            await header.click()
+            await asyncio.sleep(0.4)
+            submenu_id = await header.get_attribute("aria-controls")
+            scope = f"[id='{submenu_id}'] " if submenu_id else ""
+            for option in await self._page.query_selector_all(f"{scope}[role='menuitemradio']"):
+                lines = (await option.inner_text()).split("\n")
+                if normalize_token(lines[0]) != normalize_token(level):
+                    continue
+                if await option.get_attribute("aria-checked") != "true":
+                    await option.click()
+                    await asyncio.sleep(0.4)
+                    log.info(f"Gemini Thinking level set to {level}")
+                await self._page.keyboard.press("Escape")
+                return True
+
+            log.warning(f"Gemini Thinking level '{level}' was not offered")
+            await self._page.keyboard.press("Escape")
+            return False
+        except Exception as e:
+            log.warning(f"Could not set Gemini Thinking level '{level}': {e}")
+            await self._page.keyboard.press("Escape")
+            return False
+
     @staticmethod
     def _model_match_score(model: GeminiModelOption, visible_text: str) -> int | None:
-        """Rank a menu label without allowing one Gemini version to match another."""
-        first_line = visible_text.splitlines()[0].strip()
-        norm_item = normalize_token(first_line)
+        """Rank a menu row by its best line, without letting one Gemini version match another."""
+        scores = [
+            score
+            for line in visible_text.splitlines()
+            if (score := GeminiClient._line_match_score(model, line.strip())) is not None
+        ]
+        return min(scores) if scores else None
+
+    @staticmethod
+    def _line_match_score(model: GeminiModelOption, line: str) -> int | None:
+        norm_item = normalize_token(line)
         if not norm_item:
             return None
         target_version = re.search(r"\d+(?:\.\d+)+", model.ui_label)
-        item_version = re.search(r"\d+(?:\.\d+)+", first_line)
+        item_version = re.search(r"\d+(?:\.\d+)+", line)
         if target_version and item_version and target_version.group() != item_version.group():
             return None
         target_tokens = [normalize_token(label) for label in model.ui_labels]
@@ -404,8 +476,7 @@ class GeminiClient:
     async def new_chat(self) -> None:
         """Start a new Gemini conversation."""
         log.info("Starting new Gemini chat...")
-        base = (Config.GEMINI_URL or "https://gemini.google.com").rstrip("/")
-        target_url = base if base.endswith("/app") else f"{base}/app"
+        target_url = _gemini_app_url()
 
         # If already on /app with empty conversation, avoid full reload
         try:
@@ -475,8 +546,7 @@ class GeminiClient:
 
     async def navigate_to_thread(self, thread_id: str) -> None:
         """Navigate to an existing Gemini conversation thread."""
-        base = (Config.GEMINI_URL or "https://gemini.google.com").rstrip("/")
-        url = f"{base}/app/{thread_id}"
+        url = f"{_gemini_app_url()}/{thread_id}"
         log.info(f"Navigating to Gemini thread: {thread_id}")
         await self._page.goto(url, wait_until="domcontentloaded")
         await random_delay(600, 1200)
@@ -933,7 +1003,7 @@ class GeminiClient:
             await self._page.click(switcher_btn)
             await asyncio.sleep(0.5)
 
-            menu_items = await self._page.query_selector_all(", ".join(GeminiSelectors.MODEL_MENU_ITEMS))
+            menu_items = await self._model_menu_items()
             labels: list[str] = []
             for item in menu_items:
                 try:

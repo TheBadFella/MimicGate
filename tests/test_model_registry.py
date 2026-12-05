@@ -33,22 +33,21 @@ class ModelRegistryTests(unittest.TestCase):
             self.assertIsNone(model_registry.resolve_requested_model("catgpt-browser"))
 
     def test_default_models_match_current_advanced_picker(self) -> None:
-        self.assertIn("gpt-5.6-sol", model_registry.list_public_chat_models())
-        self.assertIn("gpt-5.6-sol-pro", model_registry.list_public_chat_models())
-        self.assertIn("gpt-5.5", model_registry.list_public_chat_models())
-        self.assertIn("gpt-5.5-pro", model_registry.list_public_chat_models())
-        for model in ("gpt-5.6-sol", "gpt-5.5"):
+        listed = model_registry.list_public_chat_models()
+        for model in ("gpt-6.2", "gpt-6.2-pro", "gpt-6", "gpt-6-pro"):
+            self.assertIn(model, listed)
+        for model in ("gpt-6.2", "gpt-6"):
             for suffix in ("medium", "high", "extra-high", "thinking"):
                 alias = f"{model}-{suffix}"
-                self.assertNotIn(alias, model_registry.list_public_chat_models())
+                self.assertNotIn(alias, listed)
                 self.assertTrue(model_registry.is_supported_chat_model(alias))
-        self.assertNotIn("o3", model_registry.list_public_chat_models())
-        self.assertTrue(model_registry.is_supported_chat_model("Instant"))
-        self.assertTrue(model_registry.is_supported_chat_model("Thinking"))
-        self.assertTrue(model_registry.is_supported_chat_model("Pro"))
-        self.assertTrue(model_registry.is_supported_chat_model("GPT-5.6 Sol"))
-        self.assertTrue(model_registry.is_supported_chat_model("5.5"))
-        self.assertTrue(model_registry.is_supported_chat_model("GPT-5.5"))
+        self.assertNotIn("o3", listed)
+        self.assertNotIn("gpt-5.6-sol", listed)
+        for name in ("Instant", "Thinking", "Pro", "6.2", "GPT-6.2", "GPT-6"):
+            self.assertTrue(model_registry.is_supported_chat_model(name))
+        # Ids from earlier defaults still resolve for existing clients.
+        for legacy in ("gpt-5.6-sol", "gpt-5.5", "gpt-5.5-thinking", "gpt-5.5-pro", "GPT-5.5"):
+            self.assertTrue(model_registry.is_supported_chat_model(legacy))
 
     def test_alias_parser_supports_alternate_ui_labels(self) -> None:
         with patch.object(model_registry.Config, "CHATGPT_MODEL_ALIASES", "gpt-5.5=Instant|Latest 5.5|5.5|GPT-5.5"):

@@ -58,7 +58,8 @@ class GeminiSelectors:
 
     # -- Model / Mode selector -----------------------------------
     # Gemini uses <bard-mode-switcher> with button[data-test-id="bard-mode-menu-button"].
-    # The active model label is displayed in span.picker-primary-text ("Flash", "3.8 Flash", "3.1 Pro", etc.).
+    # The active model label is displayed in span.picker-primary-text ("Hydrogen", "Neon",
+    # older builds "3.8 Flash", "3.1 Pro").
     MODEL_SWITCHER_BUTTON = [
         "button[data-test-id='bard-mode-menu-button']",
         "bard-mode-switcher button.input-area-switch",
@@ -73,15 +74,26 @@ class GeminiSelectors:
     ]
 
     MODEL_MENU_PANEL = [
+        "gem-menu[role='menu']",
         "div.mat-mdc-menu-panel",
         "div[role='menu']",
     ]
 
+    # Tried in order; the first selector with matches wins, so the Thinking level
+    # row and its Low/Medium/High radios are not mistaken for models.
+    # Current rows read "Everyday help" above "4 Hydrogen" (Auto reads the other way).
     MODEL_MENU_ITEMS = [
+        "gem-menu-item[data-test-id^='bard-mode-option-']",
         "div.mat-mdc-menu-panel button.mat-mdc-menu-item",
         "div.mat-mdc-menu-panel [role='menuitem']",
         "button.mat-mdc-menu-item",
         "[role='menuitem']",
+    ]
+
+    # Thinking level row in the mode picker; opens a submenu of Low/Medium/High radios.
+    THINKING_LEVEL_MENU_ITEM = [
+        "gem-menu-item[value='thinking_level']",
+        "[role='menuitem']:has-text('Thinking level')",
     ]
 
     # -- Assistant response messages -----------------------------
@@ -136,6 +148,7 @@ class GeminiSelectors:
     # -- Sidebar conversation links ------------------------------
     # -- Sidebar toggle / drawer buttons -------------------------
     SIDEBAR_TOGGLE_BUTTON = [
+        "button[aria-label='Open sidebar' i]",
         "button[aria-label*='Main menu' i]",
         "button[aria-label*='Expand menu' i]",
         "button[data-test-id='side-nav-button']",
@@ -144,10 +157,11 @@ class GeminiSelectors:
     ]
 
     # -- Sidebar conversation links & items ----------------------
+    # Account-scoped sessions use /u/<n>/app/<id>, so prefer the contains match.
     SIDEBAR_THREAD_LINKS = [
-        "a[href^='/app/']",
-        "a[href*='/app/']",
         "gem-nav-list-item a[href*='/app/']",
+        "a[href*='/app/']",
+        "a[href^='/app/']",
     ]
 
     SIDEBAR_THREAD_ITEM = [

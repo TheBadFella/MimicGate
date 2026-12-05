@@ -46,10 +46,10 @@ Welcome to the MimicGate Gateway documentation. This directory contains detailed
 - **[GEMINI_PROVIDER_GUIDE.md](GEMINI_PROVIDER_GUIDE.md)**
   - Dedicated configuration guide for `PROVIDER=gemini`.
   - Explains direct Google Account authentication on `gemini.google.com`.
-  - Complete list of supported Gemini models (`gemini-browser`, `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite`, `gemini-3.1-pro`, `gemini-extended-thinking`).
+  - Complete list of supported Gemini models (`gemini-browser`, `gemini-auto`, `gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-carbon`), plus the earlier ids that still resolve.
   - Dynamic model discovery and custom model aliases via `GEMINI_MODEL_ALIASES`.
   - How to report and request new Gemini models via GitHub issues when Google releases updates.
-  - Reasoning effort mapping from OpenAI-compatible parameters.
+  - Reasoning effort mapping to Gemini's Thinking level (Low, Medium, High).
   - Feature walkthroughs: multimodal vision, file uploads, Imagen 3 image generation, and read-aloud TTS audio.
   - IDE integration instructions for Cline and OpenCode.
 
