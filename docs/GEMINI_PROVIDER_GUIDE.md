@@ -225,6 +225,10 @@ response = client.chat.completions.create(
 print(response.choices[0].message.content)
 ```
 
+### File attachments
+
+Since v9.2.1, MimicGate waits for a new Gemini composer preview for each image or file before sending. If a preview is missing or the upload times out, the request fails before Gemini receives the prompt. This applies to new chats and follow-up messages in existing chats.
+
 ### Image Generation
 
 MimicGate routes image generation requests directly through Gemini (Imagen 3):
