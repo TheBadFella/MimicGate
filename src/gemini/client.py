@@ -14,7 +14,7 @@ import re
 import tempfile
 import time
 from pathlib import Path
-from patchright.async_api import Page
+from patchright.async_api import Error, Page, TimeoutError as BrowserTimeoutError
 
 from src.browser.human import human_type, human_click, random_delay
 from src.chatgpt.errors import PromptAttachmentFallbackError, PromptTooLongError
@@ -207,12 +207,8 @@ class GeminiClient:
 
         # 3. Handle attachments if any
         if all_attachments:
-            await self._upload_files(all_attachments)
-            ready = await self._wait_for_attachments_ready(timeout_s=120.0)
-            if not ready:
-                raise RuntimeError(
-                    "Gemini attachment upload did not finish; send was not clicked"
-                )
+            minimum_previews = await self._upload_files(all_attachments)
+            await self._wait_for_attachments_ready(minimum_previews)
 
         await random_delay(200, 400)
 
@@ -797,42 +793,28 @@ class GeminiClient:
             await asyncio.sleep(0.5)
         return False
 
-    async def _wait_for_attachments_ready(self, timeout_s: float = 120.0) -> bool:
-        """
-        Wait for attached files/images to finish uploading.
-        Specifically, wait until the upload spinning wheel on the image preview disappears
-        and the send button becomes active and enabled.
-        """
-        log.info("Waiting for Gemini attachment upload to complete (spinning wheel to finish)...")
-        start = time.monotonic()
-
-        # 1. First ensure attachment preview chip is in the DOM
-        badge_selector = ", ".join(GeminiSelectors.ATTACHMENT_BADGE)
+    async def _wait_for_attachments_ready(self, minimum_previews: int, timeout_s: float = 120.0) -> None:
+        """Require every new preview and wait for upload processing before sending."""
+        deadline = time.monotonic() + timeout_s
+        previews = self._page.locator(GeminiSelectors.ATTACHMENT_BADGE)
         try:
-            await self._page.wait_for_selector(badge_selector, timeout=10000, state="attached")
-            log.info("Attachment preview detected in composer")
-        except Exception:
-            log.warning("Attachment preview element was not detected within 10s")
-            return False
+            await previews.nth(minimum_previews - 1).wait_for(
+                state="visible", timeout=min(timeout_s, 10.0) * 1000
+            )
+        except BrowserTimeoutError as exc:
+            raise PromptAttachmentFallbackError(
+                "Gemini did not show a composer preview for every attachment"
+            ) from exc
+        log.info("Attachment previews detected in Gemini composer")
 
         # 2. Give the UI a moment to show the in-flight upload spinner
         await asyncio.sleep(1.0)
 
         # 3. Poll until no upload spinner is visible
-        spinner_selector = ", ".join(GeminiSelectors.ATTACHMENT_SPINNER)
+        spinners = self._page.locator(", ".join(GeminiSelectors.ATTACHMENT_SPINNER)).filter(visible=True)
 
-        while time.monotonic() - start < timeout_s:
-            is_spinning = False
-            try:
-                spinners = await self._page.query_selector_all(spinner_selector)
-                for sp in spinners:
-                    if await sp.is_visible():
-                        is_spinning = True
-                        break
-            except Exception:
-                pass
-
-            if is_spinning:
+        while time.monotonic() < deadline:
+            if await spinners.count():
                 log.info("Gemini attachment upload in progress (spinning wheel active)...")
                 await asyncio.sleep(1.0)
                 continue
@@ -857,29 +839,21 @@ class GeminiClient:
                     continue
 
             if send_btn_ready:
-                # Settle confirmation: ensure no spinner reappears
                 await asyncio.sleep(1.0)
-                recheck_spinning = False
-                try:
-                    spinners = await self._page.query_selector_all(spinner_selector)
-                    for sp in spinners:
-                        if await sp.is_visible():
-                            recheck_spinning = True
-                            break
-                except Exception:
-                    pass
-
-                if not recheck_spinning:
-                    log.info("Gemini attachment upload finished: spinning wheel completed and send button ready")
-                    return True
+                if not await spinners.count():
+                    if await previews.count() < minimum_previews:
+                        raise PromptAttachmentFallbackError(
+                            "A Gemini attachment preview disappeared before the upload finished"
+                        )
+                    log.info("Gemini attachment upload finished and Send is ready")
+                    return
 
             await asyncio.sleep(0.8)
 
-        log.warning("Timed out waiting for Gemini attachment upload spinner to finish")
-        return False
+        raise PromptAttachmentFallbackError("Timed out waiting for Gemini attachment upload to finish")
 
-    async def _upload_files(self, file_paths: list[str]) -> None:
-        """Upload file attachments via the file input element."""
+    async def _upload_files(self, file_paths: list[str]) -> int:
+        """Upload through the composer menu and return the required preview count."""
         missing_paths = [p for p in file_paths if not os.path.exists(p)]
         if missing_paths:
             raise PromptAttachmentFallbackError(
@@ -891,75 +865,34 @@ class GeminiClient:
 
         log.info(f"Uploading {len(valid_paths)} attachment(s) to Gemini...")
 
-        # 1. Try finding an existing file input element first
-        file_input = None
-        for selector in GeminiSelectors.FILE_UPLOAD_INPUT:
-            try:
-                elements = await self._page.query_selector_all(selector)
-                if elements:
-                    file_input = elements[0]
-                    log.debug(f"Found file input: {selector}")
-                    break
-            except Exception:
-                continue
+        baseline = await self._page.locator(GeminiSelectors.ATTACHMENT_BADGE).count()
+        attach_selector = await self._find_selector(GeminiSelectors.ATTACH_BUTTON)
+        if not attach_selector:
+            raise PromptAttachmentFallbackError("Could not find Gemini's Upload & tools button")
 
-        # 2. If not found, click the attach button to trigger menu and input injection
-        if not file_input:
-            for btn_sel in GeminiSelectors.ATTACH_BUTTON:
-                try:
-                    btn = await self._page.query_selector(btn_sel)
-                    if btn and await btn.is_visible():
-                        await btn.click()
-                        await asyncio.sleep(0.6)
-                        break
-                except Exception as e:
-                    log.debug(f"Could not click attach button {btn_sel}: {e}")
-
-            # Re-check for file input now that menu was triggered
-            for selector in GeminiSelectors.FILE_UPLOAD_INPUT:
-                try:
-                    elements = await self._page.query_selector_all(selector)
-                    if elements:
-                        file_input = elements[0]
-                        log.debug(f"Found file input after opening menu: {selector}")
-                        break
-                except Exception:
-                    continue
-
-        upload_dispatched = False
-        if file_input:
-            try:
-                await file_input.set_input_files(valid_paths)
-                upload_dispatched = True
-                log.info(f"Set {len(valid_paths)} file(s) on file input")
-            except Exception as e:
-                raise PromptAttachmentFallbackError(f"Could not set Gemini attachment input: {e}") from e
-        else:
-            # Fallback: click Upload files menu item with expect_file_chooser
-            for uploader_sel in GeminiSelectors.UPLOAD_FILES_MENU_BUTTON:
-                try:
-                    uploader_btn = await self._page.query_selector(uploader_sel)
-                    if uploader_btn and await uploader_btn.is_visible():
-                        async with self._page.expect_file_chooser(timeout=5000) as fc_info:
-                            await uploader_btn.click()
-                        file_chooser = await fc_info.value
-                        await file_chooser.set_files(valid_paths)
-                        upload_dispatched = True
-                        log.info(f"Set {len(valid_paths)} file(s) via file chooser")
-                        break
-                except Exception as e:
-                    log.debug(f"File chooser upload failed with {uploader_sel}: {e}")
-
-        if not upload_dispatched:
-            raise PromptAttachmentFallbackError("Could not find a usable Gemini file upload control")
-
-        # Close any lingering menu by pressing Escape
+        menu_selector = None
+        files_set = False
         try:
-            await self._page.keyboard.press("Escape")
-        except Exception:
-            pass
+            await self._page.click(attach_selector, timeout=5000)
+            menu_selector = await self._find_selector(GeminiSelectors.UPLOAD_FILES_MENU_BUTTON)
+            if not menu_selector:
+                raise PromptAttachmentFallbackError("Could not find Gemini's Upload files menu item")
 
-        log.info("File upload dispatched to input element")
+            async with self._page.expect_file_chooser(timeout=5000) as chooser_info:
+                await self._page.click(menu_selector, timeout=5000)
+            chooser = await chooser_info.value
+            await chooser.set_files(valid_paths, timeout=5000)
+            files_set = True
+        except Error as exc:
+            raise PromptAttachmentFallbackError("Could not upload files through Gemini's file chooser") from exc
+        finally:
+            try:
+                if not files_set or (menu_selector and await self._page.is_visible(menu_selector)):
+                    await self._page.keyboard.press("Escape")
+            except Error as exc:
+                log.debug("Could not close Gemini's upload menu: %s", exc)
+
+        return baseline + len(valid_paths)
 
     def _extract_thread_id(self) -> str:
         """Extract conversation UUID / id from current URL."""

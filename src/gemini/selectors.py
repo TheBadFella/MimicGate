@@ -276,45 +276,26 @@ class GeminiSelectors:
     ]
 
     UPLOAD_FILES_MENU_BUTTON = [
+        "[role='menuitem'][aria-label^='Upload files' i]:visible",
         "button[data-test-id='local-images-files-uploader-button']",
         "button[role='menuitem']:has-text('Upload files')",
         "button:has-text('Upload files')",
     ]
 
-    FILE_UPLOAD_INPUT = [
-        "input[type='file'].hidden-file-input",
-        "input[type='file']",
-    ]
-
-    # -- Attachment previews and badges in composer --------------
-    ATTACHMENT_BADGE = [
-        "uploader-file-preview",
-        "uploader-file-preview-container",
-        "gem-media-attachment",
-        "div.file-preview-chip",
-        "div.attachment-preview-wrapper",
-        "images-files-uploader",
-        "uploader",
-        ".attachment-container",
-        "mat-chip-row",
-        "mat-basic-chip",
-        "div[class*='attachment']",
-        "div[class*='file-preview']",
-    ]
+    # Count each visible composer chip once, including when preview elements are nested.
+    _ATTACHMENT_CHIP = ":is(uploader-file-preview, gem-media-attachment, div.file-preview-chip)"
+    ATTACHMENT_BADGE = (
+        ":is(input-area-v2, images-files-uploader, uploader, uploader-file-preview-container) "
+        f"{_ATTACHMENT_CHIP}:not(:has({_ATTACHMENT_CHIP})):visible"
+    )
 
     # -- Upload spinner indicating attachment still processing ---
     # Scoped to the attachment preview chip only. Do not include the composer
     # send-button spinner: that indicator stays visible and is not upload state.
-    ATTACHMENT_PREVIEW_ROOT = [
-        "uploader-file-preview",
-        "uploader-file-preview-container",
-        "gem-media-attachment",
-        "div.file-preview-chip",
-        "div.attachment-preview-wrapper",
-        "images-files-uploader",
-        "div.file-preview-container",
-    ]
     ATTACHMENT_SPINNER = [
+        ".file-preview-chip mat-progress-spinner",
+        ".file-preview-chip [role='progressbar']",
+        ".file-preview-chip .mdc-circular-progress",
         "uploader-file-preview mat-progress-spinner",
         "uploader-file-preview [role='progressbar']",
         "uploader-file-preview .mdc-circular-progress",
