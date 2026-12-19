@@ -92,6 +92,55 @@ class GeminiAttachmentTests(unittest.IsolatedAsyncioTestCase):
             };
         }""", {"mapped": mapped, "previewLimit": preview_limit, "existingPreview": existing_preview})
 
+    async def load_current_composer(self) -> None:
+        """Current markup: Lexical-style contenteditable, attachment tiles with upload progress."""
+        await self.page.set_content("""
+            <form>
+                <ul aria-label="Attached files"></ul>
+                <div contenteditable="true" role="textbox" aria-label="Ask Gemini" data-test-id="prompt-input"><p><br></p></div>
+                <button type="button" aria-label="Open input menu to select tools and upload types">+</button>
+                <div id="menu" role="menu" hidden>
+                    <div role="menuitem" aria-label="Upload files. Documents, data, code files">Upload files</div>
+                </div>
+                <button type="button" aria-label="Send message" data-test-id="send-button">Send</button>
+            </form>
+        """)
+        await self.page.evaluate("""() => {
+            const tray = document.querySelector('ul');
+            const menu = document.querySelector('#menu');
+            document.querySelector('[aria-label^="Open input menu"]').onclick = () => menu.hidden = false;
+            menu.querySelector('[role=menuitem]').onclick = () => {
+                menu.hidden = true;
+                const input = document.createElement('input');
+                input.type = 'file';
+                input.multiple = true;
+                input.hidden = true;
+                input.addEventListener('change', () => {
+                    for (const file of input.files) {
+                        const tile = document.createElement('li');
+                        tile.innerHTML = '<div data-test-id="attachment-tile"><span></span>' +
+                            '<div role="progressbar" aria-label="Uploading"></div></div>';
+                        tile.querySelector('span').textContent = file.name;
+                        tray.append(tile);
+                        setTimeout(() => tile.querySelector('[role=progressbar]').remove(), 1500);
+                    }
+                });
+                menu.after(input);
+                input.click();
+            };
+            document.querySelector('[data-test-id=send-button]').onclick = () => {
+                if (document.querySelector('[role=progressbar]')) return;
+                window.sentFiles = Array.from(tray.querySelectorAll('span'), span => span.textContent);
+                window.sentText = document.querySelector('[data-test-id=prompt-input]').innerText;
+            };
+        }""")
+
+    async def test_current_composer_types_and_waits_for_tile_uploads(self) -> None:
+        await self.load_current_composer()
+        await self.send_attachments()
+        self.assertEqual(await self.page.evaluate("window.sentFiles"), ["image.png", "notes.txt"])
+        self.assertEqual((await self.page.evaluate("window.sentText")).strip(), "Use both attachments")
+
     async def send_attachments(self) -> None:
         with (
             patch("src.gemini.client.random_delay", new_callable=AsyncMock),

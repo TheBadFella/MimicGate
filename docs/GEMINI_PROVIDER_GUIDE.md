@@ -105,13 +105,13 @@ MimicGate Gateway uses a persistent browser profile. You only need to log in onc
 
 ## Available Models
 
-MimicGate interacts directly with Gemini's model switcher (`<bard-mode-switcher>`) to select the requested model before submitting prompts. The mode picker checked on December 4, 2026 lists `Auto`, `4 Hydrogen`, `4 Neon`, and `4 Carbon`, plus a separate **Thinking level** submenu (`Low`, `Medium`, `High`). Availability varies by Google account and plan.
+MimicGate opens Gemini's model picker (the composer button labelled `Selected model: ...`) to select the requested model before submitting prompts. The picker checked on December 19, 2026 lists `Auto`, `Helium` (Everyday help) and `Neon` (Deeper analysis), plus a separate **Thinking level** submenu (`Low`, `Medium`, `High`). The December 4, 2026 picker showed `4 Hydrogen` in the Everyday help row and also offered `4 Carbon`. Names and availability vary by Google account and plan.
 
 | Public Model ID | UI Menu Label | Description |
 |---|---|---|
 | `gemini-browser` | *(Active UI selection)* | Preserves whichever model is currently selected in the browser UI (default). |
 | `gemini-auto` | `Auto` | Lets Gemini pick a mode for each prompt. |
-| `gemini-4-hydrogen` | `4 Hydrogen` (Everyday help) | Everyday mode. |
+| `gemini-4-hydrogen` | `4 Hydrogen` or `Helium` (Everyday help) | Everyday mode. Selects the Everyday help row under either name. |
 | `gemini-4-neon` | `4 Neon` (Deeper analysis) | Deeper analysis mode. |
 | `gemini-4-carbon` | `4 Carbon` (Code & complex work) | Code and complex work. Offered as an upgrade on plans without access, so selecting it fails there. |
 
@@ -119,7 +119,7 @@ MimicGate interacts directly with Gemini's model switcher (`<bard-mode-switcher>
 
 Earlier ids still work but are no longer listed by `/v1/models`. They map to the closest current mode:
 
-- `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite`, `gemini-flash`, `gemini-2.0-flash`, `gemini-1.5-flash` select `4 Hydrogen`.
+- `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite`, `gemini-flash`, `gemini-2.0-flash`, `gemini-1.5-flash` select the Everyday help mode (`4 Hydrogen` or `Helium`).
 - `gemini-3.1-pro`, `gemini-pro`, `gemini-1.5-pro` select `4 Neon`.
 - `gemini-extended-thinking` selects `4 Neon` with the **High** Thinking level.
 
@@ -200,7 +200,7 @@ The following environment variables control Gemini provider behavior:
 | `GEMINI_MODEL_ALIASES` | *(empty; built-in map)* | Comma-separated list mapping API model IDs to visible UI labels. Entries override or add to the built-in map. |
 | `GEMINI_MODEL_DISCOVERY_TTL_SECONDS` | `3600` | How long to cache dynamically discovered model options from the UI. |
 | `GEMINI_LONG_PROMPT_FALLBACK` | `attachment` | Fallback method when prompts exceed UI limits (`attachment` or `error`). |
-| `GEMINI_LONG_PROMPT_THRESHOLD` | `0` | Character threshold for attachment fallback (`0` = auto-detected). |
+| `GEMINI_LONG_PROMPT_THRESHOLD` | `0` | Character threshold for proactive attachment fallback (`0` = detect truncation after typing). |
 
 See [docs/ENVIRONMENT_VARIABLES.md](ENVIRONMENT_VARIABLES.md) for the complete list of gateway environment variables.
 
@@ -228,6 +228,10 @@ print(response.choices[0].message.content)
 ### File attachments
 
 Since v9.2.1, MimicGate waits for a new Gemini composer preview for each image or file before sending. If a preview is missing or the upload times out, the request fails before Gemini receives the prompt. This applies to new chats and follow-up messages in existing chats.
+
+### Long prompts
+
+Gemini's composer keeps roughly the first 32,000 characters of a prompt and silently drops the rest. After typing, MimicGate compares the composer text with the prompt. If text was dropped, it uploads the full prompt as a `.txt` attachment with a short instruction to read it (`GEMINI_LONG_PROMPT_FALLBACK=attachment`, the default), or returns HTTP 413 (`GEMINI_LONG_PROMPT_FALLBACK=error`). Set `GEMINI_LONG_PROMPT_THRESHOLD` to use the attachment for every prompt at or above that length without typing it first.
 
 ### Image Generation
 

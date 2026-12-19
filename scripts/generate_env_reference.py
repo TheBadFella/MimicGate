@@ -26,7 +26,7 @@ SECTIONS: tuple[tuple[str, tuple[tuple[str, str, str], ...]], ...] = (
         ("GEMINI_MODEL_ALIASES", "built-in alias map", "Comma-separated API-model to UI-label mappings for Gemini."),
         ("GEMINI_MODEL_DISCOVERY_TTL_SECONDS", "3600", "How long model choices discovered from the Gemini UI remain cached."),
         ("GEMINI_LONG_PROMPT_FALLBACK", "attachment", "Long-prompt behavior for Gemini: `attachment` or `error`."),
-        ("GEMINI_LONG_PROMPT_THRESHOLD", "0", "Character threshold for proactive Gemini attachment fallback; `0` disables."),
+        ("GEMINI_LONG_PROMPT_THRESHOLD", "0", "Character threshold for proactive Gemini attachment fallback; `0` relies on truncation detection after typing."),
         ("MINIMAX_REGION", "global_en", "MiniMax region: `global_en` or `cn_zh`."),
         ("MINIMAX_BASE_URL", "derived from region", "Optional MiniMax API base URL override."),
         ("MINIMAX_API_KEY", "empty", "MiniMax API key; required when MiniMax is selected."),

@@ -2,7 +2,7 @@
 Model registry helpers for browser-backed Gemini model switching.
 
 Maps public API model IDs (e.g. gemini-4-hydrogen, gemini-4-neon) to the visible
-labels shown in Gemini'\''s model picker (<bard-mode-switcher>).
+labels shown in Gemini's model picker (button[data-test-id="bard-mode-menu-button"]).
 """
 
 from __future__ import annotations
@@ -55,7 +55,9 @@ class GeminiModelOption:
         return (self.ui_label, *self.alternate_labels)
 
 
-_HYDROGEN = ("4 Hydrogen", ("Hydrogen", "Everyday help"))
+# On December 19, 2026 some accounts showed the Everyday help row as "Helium" instead of
+# "4 Hydrogen"; accept either so gemini-4-hydrogen keeps selecting the everyday mode.
+_HYDROGEN = ("4 Hydrogen", ("Hydrogen", "Everyday help", "Helium"))
 _NEON = ("4 Neon", ("Neon", "Deeper analysis"))
 
 
