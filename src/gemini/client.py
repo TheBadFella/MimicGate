@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 from patchright.async_api import Error, Page, TimeoutError as BrowserTimeoutError
 
-from src.browser.human import human_type, human_click, random_delay
+from src.browser.human import human_click, random_delay
 from src.chatgpt.errors import PromptAttachmentFallbackError, PromptTooLongError
 from src.chatgpt.models import ChatResponse, ImageInfo
 from src.config import Config
@@ -37,6 +37,17 @@ from src.gemini.model_registry import (
 )
 from src.gemini.selectors import GeminiSelectors
 from src.log import setup_logging
+
+
+def _composer_lines(text: str) -> list[str]:
+    """Non-empty lines with whitespace collapsed, for comparing a prompt with the composer."""
+    return [" ".join(line.split()) for line in (text or "").splitlines() if line.strip()]
+
+
+def _composer_dropped_text(expected: str, actual: str) -> bool:
+    """True when the composer holds less text than the prompt, as when Gemini truncates it."""
+    expected_lines, actual_lines = _composer_lines(expected), _composer_lines(actual)
+    return expected_lines != actual_lines and len("".join(actual_lines)) < len("".join(expected_lines))
 
 log = setup_logging("gemini_client")
 
@@ -168,12 +179,6 @@ class GeminiClient:
         if not input_selector:
             raise RuntimeError("Could not find Gemini chat input element")
 
-        # Click to focus the Quill editor
-        try:
-            await self._page.click(input_selector)
-        except Exception:
-            pass
-
         # Check for long prompt fallback
         submitted_text = text
         fallback = Config.GEMINI_LONG_PROMPT_FALLBACK.strip().lower()
@@ -186,7 +191,22 @@ class GeminiClient:
                 f"Prompt is {len(text)} characters and exceeds the configured Gemini threshold "
                 f"of {Config.GEMINI_LONG_PROMPT_THRESHOLD}"
             )
-        if exceeds_threshold and fallback == "attachment":
+        use_attachment = exceeds_threshold and fallback == "attachment"
+
+        # 2. Type message. Gemini's composer silently drops text past its limit (about 32k chars).
+        if not use_attachment:
+            composer_text = await self._type_prompt(input_selector, text)
+            if _composer_dropped_text(text, composer_text):
+                if fallback != "attachment":
+                    raise PromptTooLongError(
+                        f"Gemini's composer kept only part of the {len(text)}-character prompt "
+                        "and the attachment fallback is disabled"
+                    )
+                use_attachment = True
+            elif _composer_lines(composer_text) != _composer_lines(text):
+                log.warning("Gemini composer text differs from the prompt after typing")
+
+        if use_attachment:
             temporary_prompt_path = self._create_prompt_attachment(text)
             if temporary_paths is not None:
                 temporary_paths.append(temporary_prompt_path)
@@ -201,9 +221,9 @@ class GeminiClient:
                 attachment_name,
             )
             all_attachments = [*all_attachments, temporary_prompt_path]
-
-        # 2. Type message
-        await human_type(self._page, input_selector, submitted_text)
+            composer_text = await self._type_prompt(input_selector, submitted_text)
+            if _composer_lines(composer_text) != _composer_lines(submitted_text):
+                raise PromptAttachmentFallbackError("Could not type the attachment instruction into Gemini's composer")
 
         # 3. Handle attachments if any
         if all_attachments:
@@ -291,6 +311,14 @@ class GeminiClient:
 
     async def get_current_model(self) -> str:
         """Return the label of the currently active model from the UI."""
+        try:
+            button = await self._page.query_selector(GeminiSelectors.MODEL_SWITCHER_BUTTON[0])
+            label = (await button.get_attribute("aria-label") or "") if button else ""
+            match = re.match(r"\s*selected model:\s*(.+)", label, re.IGNORECASE)
+            if match:
+                return match.group(1).strip()
+        except Exception:
+            pass
         for selector in GeminiSelectors.CURRENT_MODEL_LABEL:
             try:
                 el = await self._page.query_selector(selector)
@@ -392,6 +420,17 @@ class GeminiClient:
         log.info(f"Switched model. Active model is now: '{new_model}'")
         return True
 
+    async def _close_menus(self) -> None:
+        """Press Escape until no menu is open; nested picker menus close one level per press."""
+        for _ in range(3):
+            await self._page.keyboard.press("Escape")
+            await asyncio.sleep(0.2)
+            try:
+                if not await self._page.is_visible("[role='menu']:visible"):
+                    return
+            except Exception:
+                return
+
     async def _ensure_thinking_level(self, level: str) -> bool:
         """Select Low/Medium/High in the mode picker's Thinking level submenu."""
         if not await self._open_mode_menu():
@@ -407,7 +446,7 @@ class GeminiClient:
                     break
             if not header:
                 log.info("Gemini mode picker offers no Thinking level for this mode; keeping its default")
-                await self._page.keyboard.press("Escape")
+                await self._close_menus()
                 return True
 
             await header.click()
@@ -415,22 +454,23 @@ class GeminiClient:
             submenu_id = await header.get_attribute("aria-controls")
             scope = f"[id='{submenu_id}'] " if submenu_id else ""
             for option in await self._page.query_selector_all(f"{scope}[role='menuitemradio']"):
+                # The checked row starts with an icon ligature line ("check_small").
                 lines = (await option.inner_text()).split("\n")
-                if normalize_token(lines[0]) != normalize_token(level):
+                if normalize_token(level) not in {normalize_token(line) for line in lines}:
                     continue
                 if await option.get_attribute("aria-checked") != "true":
                     await option.click()
                     await asyncio.sleep(0.4)
                     log.info(f"Gemini Thinking level set to {level}")
-                await self._page.keyboard.press("Escape")
+                await self._close_menus()
                 return True
 
             log.warning(f"Gemini Thinking level '{level}' was not offered")
-            await self._page.keyboard.press("Escape")
+            await self._close_menus()
             return False
         except Exception as e:
             log.warning(f"Could not set Gemini Thinking level '{level}': {e}")
-            await self._page.keyboard.press("Escape")
+            await self._close_menus()
             return False
 
     @staticmethod
@@ -483,10 +523,8 @@ class GeminiClient:
                     input_selector = await self._find_selector(GeminiSelectors.CHAT_INPUT, "chat input")
                     if input_selector:
                         try:
-                            await self._page.evaluate(
-                                "(sel) => { const el = document.querySelector(sel); if (el) el.innerHTML = '<p><br></p>'; }",
-                                input_selector,
-                            )
+                            await self._page.click(input_selector)
+                            await self._clear_composer()
                         except Exception:
                             pass
                         log.info("Already on clean new chat page")
@@ -741,6 +779,21 @@ class GeminiClient:
             return False
 
     # -- Internal Helpers ----------------------------------------
+
+    async def _clear_composer(self) -> None:
+        """Empty the focused composer with keystrokes; Lexical ignores DOM edits and execCommand deletes."""
+        await self._page.keyboard.press("ControlOrMeta+a")
+        await self._page.keyboard.press("Backspace")
+
+    async def _type_prompt(self, selector: str, text: str) -> str:
+        """Replace the composer text and return what the composer shows afterwards."""
+        await self._page.click(selector)
+        await self._clear_composer()
+        await asyncio.sleep(0.1)
+        # Input.insertText keeps line breaks in Lexical; execCommand('insertText') merges lines.
+        await self._page.keyboard.insert_text(text)
+        await asyncio.sleep(0.3)
+        return await self._page.locator(selector).first.inner_text()
 
     async def _find_selector(self, selectors: list[str], description: str = "") -> str | None:
         for selector in selectors:

@@ -27,6 +27,14 @@ class GeminiSelectorsTests(unittest.TestCase):
         self.assertIn("ql-editor", joined)
         self.assertIn("rich-textarea", joined)
 
+    def test_current_lexical_selectors_come_before_older_fallbacks(self) -> None:
+        """Current Gemini builds use a Lexical composer and data-test-id controls."""
+        self.assertEqual(GeminiSelectors.CHAT_INPUT[0], "div[contenteditable='true'][data-test-id='prompt-input']")
+        self.assertTrue(GeminiSelectors.SEND_BUTTON[0].startswith("button[data-test-id='send-button']"))
+        self.assertEqual(GeminiSelectors.STOP_BUTTON[0], "button[data-test-id='stop-button']")
+        self.assertEqual(GeminiSelectors.ASSISTANT_MESSAGE[0], "section[data-test-id='model-response']")
+        self.assertEqual(GeminiSelectors.USER_MESSAGE[0], "section[data-test-id='user-query']")
+
     def test_mode_switcher_targets_bard_mode_menu_button(self) -> None:
         """Verify model switcher targets the captured bard-mode-menu-button."""
         self.assertIn(

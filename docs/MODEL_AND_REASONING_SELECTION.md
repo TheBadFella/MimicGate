@@ -187,7 +187,7 @@ Effort is mapped to the account's available browser controls as usual.
 
 When `PROVIDER=gemini`, MimicGate supports browser-backed model switching for Google Gemini (`https://gemini.google.com`).
 
-MimicGate interacts with Gemini's mode switcher (`<bard-mode-switcher>`) to select the requested model tier before submitting the prompt. The mode picker checked on December 4, 2026 lists `Auto`, `4 Hydrogen`, `4 Neon`, and `4 Carbon`, plus a separate **Thinking level** submenu (`Low`, `Medium`, `High`). Availability varies by Google account and plan. A request's reasoning effort sets the Thinking level (`low` and below select Low, `medium` selects Medium, `high` and above select High); see the [Gemini provider guide](GEMINI_PROVIDER_GUIDE.md#reasoning-effort).
+MimicGate opens Gemini's model picker (the composer button labelled `Selected model: ...`) to select the requested model tier before submitting the prompt. The picker checked on December 19, 2026 lists `Auto`, `Helium` (Everyday help) and `Neon` (Deeper analysis), plus a separate **Thinking level** submenu (`Low`, `Medium`, `High`). The December 4, 2026 picker showed `4 Hydrogen` in the Everyday help row and also offered `4 Carbon`. Names and availability vary by Google account and plan. A request's reasoning effort sets the Thinking level (`low` and below select Low, `medium` selects Medium, `high` and above select High); see the [Gemini provider guide](GEMINI_PROVIDER_GUIDE.md#reasoning-effort).
 
 ## Available Gemini Models
 
@@ -195,13 +195,13 @@ MimicGate interacts with Gemini's mode switcher (`<bard-mode-switcher>`) to sele
 | :--- | :--- | :--- |
 | `gemini-browser` | *(Active model)* | Preserves whichever model is currently selected in the browser UI. |
 | `gemini-auto` | `Auto` | Lets Gemini pick a mode for each prompt. |
-| `gemini-4-hydrogen` | `4 Hydrogen` (Everyday help) | Everyday mode. |
+| `gemini-4-hydrogen` | `4 Hydrogen` or `Helium` (Everyday help) | Everyday mode. Selects the Everyday help row under either name. |
 | `gemini-4-neon` | `4 Neon` (Deeper analysis) | Deeper analysis mode. |
 | `gemini-4-carbon` | `4 Carbon` (Code & complex work) | Code and complex work. Offered as an upgrade on plans without access, so selecting it fails there. |
 
 Earlier ids still work but are no longer listed by `/v1/models`. They map to the closest current mode:
 
-- `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite`, `gemini-flash`, `gemini-2.0-flash`, `gemini-1.5-flash` select `4 Hydrogen`.
+- `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite`, `gemini-flash`, `gemini-2.0-flash`, `gemini-1.5-flash` select the Everyday help mode (`4 Hydrogen` or `Helium`).
 - `gemini-3.1-pro`, `gemini-pro`, `gemini-1.5-pro` select `4 Neon`.
 - `gemini-extended-thinking` selects `4 Neon` with the **High** Thinking level.
 

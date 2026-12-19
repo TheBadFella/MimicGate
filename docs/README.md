@@ -63,7 +63,7 @@ Welcome to the MimicGate Gateway documentation. This directory contains detailed
 - **[MODEL_AND_REASONING_SELECTION.md](MODEL_AND_REASONING_SELECTION.md)**
   - Explains how MimicGate interacts with provider model switchers before prompt dispatch.
   - ChatGPT model selector: configuring `CHATGPT_MODEL_ALIASES`, `CHATGPT_MODEL_SETTINGS`, effort menus (Instant, Medium, High, Extra High, Pro), and strict switching mode.
-  - Gemini model selector: `<bard-mode-switcher>` automation, `GEMINI_DEFAULT_MODEL`, `GEMINI_MODEL_FALLBACK`, and model resolution logic.
+  - Gemini model selector: model picker automation, `GEMINI_DEFAULT_MODEL`, `GEMINI_MODEL_FALLBACK`, and model resolution logic.
 
 ### API Reference and Architecture
 

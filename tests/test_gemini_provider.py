@@ -11,7 +11,7 @@ from src.api import openai_routes
 from src.chatgpt.errors import PromptAttachmentFallbackError, PromptTooLongError
 from src.chatgpt.models import ChatResponse, ImageInfo
 from src.config import Config
-from src.gemini.client import GeminiClient
+from src.gemini.client import GeminiClient, _composer_dropped_text, _composer_lines
 from src.gemini.model_registry import PUBLIC_GEMINI_BROWSER_MODEL_ID
 from src.gemini.selectors import GeminiSelectors
 
@@ -183,9 +183,9 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
         client = GeminiClient(mock_page)
         client._find_selector = AsyncMock(return_value="div.ql-editor")
         client._click_send = AsyncMock(return_value=True)
+        client._type_prompt = AsyncMock(return_value="Hello Gemini")
 
-        with patch("src.gemini.client.human_type", new_callable=AsyncMock), \
-             patch("src.gemini.client.count_assistant_messages", new_callable=AsyncMock, return_value=0), \
+        with patch("src.gemini.client.count_assistant_messages", new_callable=AsyncMock, return_value=0), \
              patch("src.gemini.client.get_latest_assistant_turn_signature", new_callable=AsyncMock, return_value=None), \
              patch("src.gemini.client.wait_for_response_complete", new_callable=AsyncMock, return_value=True), \
              patch("src.gemini.client.extract_last_response_via_copy", new_callable=AsyncMock, return_value="Test response"):
@@ -310,7 +310,9 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
         options: dict[str, AsyncMock] = {}
         for name, detail in (("Low", "Fast and efficient"), ("Medium", "Balanced depth"), ("High", "Extra thorough")):
             option = AsyncMock()
-            option.inner_text = AsyncMock(return_value=f" {name}\n{detail}")
+            # The live checked row starts with an icon ligature line.
+            icon = "check_small\n" if name == checked else ""
+            option.inner_text = AsyncMock(return_value=f"{icon} {name}\n{detail}")
             option.get_attribute = AsyncMock(return_value="true" if name == checked else "false")
             options[name] = option
         page.query_selector_all = AsyncMock(return_value=list(options.values()))
@@ -367,6 +369,28 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
 
         hydrogen.click.assert_not_awaited()
         neon.click.assert_awaited_once()
+
+    async def test_gemini_client_hydrogen_request_accepts_renamed_helium_row(self) -> None:
+        mock_page = MagicMock()
+        mock_page.click = AsyncMock()
+        mock_page.wait_for_selector = AsyncMock()
+        auto = AsyncMock()
+        auto.inner_text = AsyncMock(return_value="Auto\nAdapts to your needs")
+        helium = AsyncMock()
+        helium.inner_text = AsyncMock(return_value="Everyday help\nNew\nHelium")
+        mock_page.query_selector_all = AsyncMock(return_value=[auto, helium])
+
+        client = GeminiClient(mock_page)
+        client._find_selector = AsyncMock(return_value="button[data-test-id='bard-mode-menu-button']")
+        client.get_current_model = AsyncMock(return_value="Helium")
+        self.assertTrue(await client.switch_model("gemini-4-hydrogen"))
+        mock_page.click.assert_not_awaited()
+
+        client.get_current_model = AsyncMock(side_effect=["Neon", "Helium"])
+        with patch("asyncio.sleep", new_callable=AsyncMock):
+            self.assertTrue(await client.switch_model("gemini-4-hydrogen"))
+        auto.click.assert_not_awaited()
+        helium.click.assert_awaited_once()
 
     async def test_gemini_client_switch_model_does_not_cross_match_versions(self) -> None:
         mock_page = MagicMock()
@@ -590,11 +614,11 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
             patch("src.gemini.client.random_delay", new=AsyncMock()),
             patch("src.gemini.client.count_assistant_messages", new=AsyncMock(return_value=0)),
             patch("src.gemini.client.get_latest_assistant_turn_signature", new=AsyncMock(return_value=None)),
-            patch("src.gemini.client.human_type", new=AsyncMock()) as human_type_mock,
+            patch.object(client, "_type_prompt", new=AsyncMock()) as type_prompt_mock,
         ):
             with self.assertRaises(PromptTooLongError):
                 await client.send_message("abcd")
-        human_type_mock.assert_not_awaited()
+        type_prompt_mock.assert_not_awaited()
 
     async def test_gemini_long_prompt_temp_file_is_cleaned_when_upload_fails(self) -> None:
         mock_page = MagicMock()
@@ -618,12 +642,83 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
             patch("src.gemini.client.random_delay", new=AsyncMock()),
             patch("src.gemini.client.count_assistant_messages", new=AsyncMock(return_value=0)),
             patch("src.gemini.client.get_latest_assistant_turn_signature", new=AsyncMock(return_value=None)),
-            patch("src.gemini.client.human_type", new=AsyncMock()),
+            patch.object(client, "_type_prompt", new=AsyncMock(side_effect=lambda _selector, text: text)),
         ):
             with self.assertRaises(PromptAttachmentFallbackError):
                 await client.send_message("abcd")
         self.assertTrue(captured_path)
         self.assertFalse(Path(captured_path).exists())
+
+    def _truncating_client(self) -> tuple[GeminiClient, list[str]]:
+        """A client whose composer keeps only the first 10 characters, like Gemini's input cap."""
+        mock_page = MagicMock()
+        mock_page.url = "https://gemini.google.com/app/test12345"
+        mock_page.is_closed = MagicMock(return_value=False)
+        client = GeminiClient(mock_page)
+        client._detect_page_error = AsyncMock(return_value=None)
+        client._find_selector = AsyncMock(return_value="div[data-test-id='prompt-input']")
+        client._click_send = AsyncMock(return_value=True)
+        client._wait_for_attachments_ready = AsyncMock()
+        typed: list[str] = []
+
+        async def type_prompt(_selector: str, text: str) -> str:
+            typed.append(text)
+            return text if text.startswith("Read the attached file") else text[:10]
+
+        client._type_prompt = type_prompt  # type: ignore[method-assign]
+        return client, typed
+
+    async def test_gemini_truncated_composer_switches_to_attachment(self) -> None:
+        client, typed = self._truncating_client()
+        uploaded: list[str] = []
+
+        async def upload(paths: list[str]) -> int:
+            uploaded.extend(paths)
+            self.assertEqual(Path(paths[-1]).read_text(encoding="utf-8"), "x" * 50)
+            return len(paths)
+
+        client._upload_files = upload  # type: ignore[method-assign]
+        with (
+            patch.object(Config, "GEMINI_LONG_PROMPT_THRESHOLD", 0),
+            patch.object(Config, "GEMINI_LONG_PROMPT_FALLBACK", "attachment"),
+            patch("src.gemini.client.random_delay", new=AsyncMock()),
+            patch("src.gemini.client.count_assistant_messages", new=AsyncMock(return_value=0)),
+            patch("src.gemini.client.get_latest_assistant_turn_signature", new=AsyncMock(return_value=None)),
+            patch("src.gemini.client.wait_for_response_complete", new=AsyncMock(return_value=True)),
+            patch("src.gemini.client.extract_last_response_via_copy", new=AsyncMock(return_value="ok")),
+        ):
+            response = await client.send_message("x" * 50)
+        self.assertEqual(response.message, "ok")
+        self.assertEqual(typed[0], "x" * 50)
+        self.assertTrue(typed[1].startswith("Read the attached file"))
+        self.assertEqual(len(uploaded), 1)
+        self.assertFalse(Path(uploaded[0]).exists())
+
+    async def test_gemini_truncated_composer_errors_when_fallback_disabled(self) -> None:
+        client, _typed = self._truncating_client()
+        with (
+            patch.object(Config, "GEMINI_LONG_PROMPT_THRESHOLD", 0),
+            patch.object(Config, "GEMINI_LONG_PROMPT_FALLBACK", "error"),
+            patch("src.gemini.client.random_delay", new=AsyncMock()),
+            patch("src.gemini.client.count_assistant_messages", new=AsyncMock(return_value=0)),
+            patch("src.gemini.client.get_latest_assistant_turn_signature", new=AsyncMock(return_value=None)),
+        ):
+            with self.assertRaises(PromptTooLongError):
+                await client.send_message("x" * 50)
+        client._click_send.assert_not_awaited()
+
+    def test_composer_comparison_tolerates_paragraph_spacing_only(self) -> None:
+        prompt = "line one\nline two\n\nline  four"
+        self.assertFalse(_composer_dropped_text(prompt, "line one\n\nline two\n\n\n\nline four"))
+        self.assertTrue(_composer_dropped_text(prompt, "line one\n\nline two"))
+        self.assertNotEqual(_composer_lines(prompt), _composer_lines("line oneline two\nline four"))
+
+    async def test_gemini_current_model_reads_picker_aria_label(self) -> None:
+        button = MagicMock()
+        button.get_attribute = AsyncMock(return_value="Selected model: Helium")
+        mock_page = MagicMock()
+        mock_page.query_selector = AsyncMock(return_value=button)
+        self.assertEqual(await GeminiClient(mock_page).get_current_model(), "Helium")
 
     async def test_gemini_upload_rejects_missing_file(self) -> None:
         client = GeminiClient(MagicMock())

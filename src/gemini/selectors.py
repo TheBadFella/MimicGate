@@ -13,8 +13,11 @@ class GeminiSelectors:
     """CSS / Playwright selectors for gemini.google.com UI elements."""
 
     # -- Chat input ----------------------------------------------
-    # Gemini uses a Quill-based rich-textarea with contenteditable div.
+    # Current builds use a Lexical contenteditable (data-lexical-editor) labelled
+    # "Ask Gemini". Older builds used a Quill rich-textarea; keep those as fallbacks.
     CHAT_INPUT = [
+        "div[contenteditable='true'][data-test-id='prompt-input']",
+        "div[contenteditable='true'][role='textbox'][aria-label='Ask Gemini' i]",
         "div.ql-editor.textarea[contenteditable='true']",
         "rich-textarea div[contenteditable='true'][role='textbox']",
         "div[contenteditable='true'][role='textbox'][aria-label*='prompt' i]",
@@ -26,6 +29,7 @@ class GeminiSelectors:
     # -- Send button ---------------------------------------------
     # When text is entered into the editor, the voice/dictate button transitions into send.
     SEND_BUTTON = [
+        "button[data-test-id='send-button']:not([aria-label*='Stop' i])",
         "gem-icon-button.send-button.submit button:not([aria-label*='Stop' i])",
         "gem-icon-button.send-button.has-input button:not([aria-label*='Stop' i])",
         "button[aria-label*='Send message' i]",
@@ -49,6 +53,7 @@ class GeminiSelectors:
 
     # -- Streaming / stop button (visible while generating) ------
     STOP_BUTTON = [
+        "button[data-test-id='stop-button']",
         "button[aria-label*='Stop response' i]",
         "button[aria-label*='Stop generating' i]",
         "button[aria-label*='Stop' i]",
@@ -57,9 +62,9 @@ class GeminiSelectors:
     ]
 
     # -- Model / Mode selector -----------------------------------
-    # Gemini uses <bard-mode-switcher> with button[data-test-id="bard-mode-menu-button"].
-    # The active model label is displayed in span.picker-primary-text ("Hydrogen", "Neon",
-    # older builds "3.8 Flash", "3.1 Pro").
+    # The picker button keeps data-test-id="bard-mode-menu-button". Current builds name the
+    # active mode in its aria-label ("Selected model: Helium"); older builds wrapped it in
+    # <bard-mode-switcher> with the label in span.picker-primary-text ("Hydrogen", "3.8 Flash").
     MODEL_SWITCHER_BUTTON = [
         "button[data-test-id='bard-mode-menu-button']",
         "bard-mode-switcher button.input-area-switch",
@@ -74,6 +79,7 @@ class GeminiSelectors:
     ]
 
     MODEL_MENU_PANEL = [
+        "[role='menu'][data-open]",
         "gem-menu[role='menu']",
         "div.mat-mdc-menu-panel",
         "div[role='menu']",
@@ -83,6 +89,7 @@ class GeminiSelectors:
     # row and its Low/Medium/High radios are not mistaken for models.
     # Current rows read "Everyday help" above "4 Hydrogen" (Auto reads the other way).
     MODEL_MENU_ITEMS = [
+        "[role='menuitemradio'][data-test-id^='bard-mode-option-']",
         "gem-menu-item[data-test-id^='bard-mode-option-']",
         "div.mat-mdc-menu-panel button.mat-mdc-menu-item",
         "div.mat-mdc-menu-panel [role='menuitem']",
@@ -97,8 +104,10 @@ class GeminiSelectors:
     ]
 
     # -- Assistant response messages -----------------------------
-    # Gemini wraps assistant turns in <model-response>.
+    # Current builds use section[data-test-id='model-response'] (data-turn-status="settled"
+    # when done); older builds used a <model-response> element.
     ASSISTANT_MESSAGE = [
+        "section[data-test-id='model-response']",
         "model-response",
         "div.response-container",
         "div.static-chat-experience-response-container",
@@ -106,6 +115,7 @@ class GeminiSelectors:
 
     # -- Markdown content inside assistant message ---------------
     ASSISTANT_MARKDOWN = [
+        "section[data-test-id='model-response'] [data-model-response-turn-id]",
         "model-response message-content markdown",
         "model-response markdown",
         "model-response .markdown",
@@ -115,6 +125,7 @@ class GeminiSelectors:
 
     # -- User message --------------------------------------------
     USER_MESSAGE = [
+        "section[data-test-id='user-query']",
         "user-query",
         "div.user-query-container",
         "[data-test-id='luminous-collapsed-bubble']",
@@ -131,6 +142,7 @@ class GeminiSelectors:
     ]
 
     RETRY_BUTTON = [
+        "button[aria-label='Redo' i]",
         "button[aria-label*='Modify response' i]",
         "button[aria-label*='Retry' i]",
         "button[aria-label*='Regenerate' i]",
@@ -138,6 +150,7 @@ class GeminiSelectors:
 
     # -- New chat ------------------------------------------------
     NEW_CHAT_BUTTON = [
+        "a[data-test-id='new-chat-button']",
         "gem-nav-list-item[data-test-id='new-chat-button'] a",
         "a[data-test-id='side-nav-sparkle-button']",
         "a[aria-label*='New chat' i]",
@@ -165,6 +178,7 @@ class GeminiSelectors:
     ]
 
     SIDEBAR_THREAD_ITEM = [
+        "div[data-test-id='conversation']:has(a[href*='/app/'])",
         "gem-nav-list-item:has(a[href*='/app/'])",
         "div[data-test-id*='conversation']:has(a[href*='/app/'])",
         "a[href^='/app/']",
@@ -173,6 +187,7 @@ class GeminiSelectors:
 
     # Three-dot / overflow menu button on a conversation row
     SIDEBAR_THREAD_MENU_BUTTON = [
+        "button[data-test-id='actions-menu-button']",
         "conversation-action-menu button",
         "button[aria-label*='actions' i]",
         "button[aria-label*='More options' i]",
@@ -203,6 +218,7 @@ class GeminiSelectors:
 
     # Conversation title elements inside current chat or sidebar
     CONVERSATION_TITLE_ELEMENTS = [
+        "span[data-test-id='conversation-title']",
         "div[data-test-id='conversation-title']",
         "div.conversation-title",
         "span.conversation-title",
@@ -270,6 +286,7 @@ class GeminiSelectors:
 
     # -- File / Attachment upload input --------------------------
     ATTACH_BUTTON = [
+        "button[aria-label*='upload types' i]",
         "button[aria-label*='Upload & tools' i]",
         "button:has(mat-icon[data-mat-icon-name='plus'])",
         "button:has(mat-icon[fonticon='plus'])",
@@ -283,8 +300,11 @@ class GeminiSelectors:
     ]
 
     # Count each visible composer chip once, including when preview elements are nested.
+    # Current builds list tiles in ul[aria-label="Attached files"]; older builds used
+    # Angular preview components.
     _ATTACHMENT_CHIP = ":is(uploader-file-preview, gem-media-attachment, div.file-preview-chip)"
     ATTACHMENT_BADGE = (
+        "div[data-test-id='attachment-tile']:visible, "
         ":is(input-area-v2, images-files-uploader, uploader, uploader-file-preview-container) "
         f"{_ATTACHMENT_CHIP}:not(:has({_ATTACHMENT_CHIP})):visible"
     )
@@ -293,6 +313,7 @@ class GeminiSelectors:
     # Scoped to the attachment preview chip only. Do not include the composer
     # send-button spinner: that indicator stays visible and is not upload state.
     ATTACHMENT_SPINNER = [
+        "div[data-test-id='attachment-tile'] [role='progressbar']",
         ".file-preview-chip mat-progress-spinner",
         ".file-preview-chip [role='progressbar']",
         ".file-preview-chip .mdc-circular-progress",

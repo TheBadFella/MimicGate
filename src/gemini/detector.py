@@ -2,7 +2,8 @@
 Response completion detector for Google Gemini (gemini.google.com).
 
 Detection strategy:
-1. Detect completion using Stop-button disappearance and Copy-button appearance on <model-response>.
+1. Detect completion using Stop-button disappearance and Copy-button appearance on the latest
+   assistant turn (section[data-test-id="model-response"], or <model-response> on older builds).
 2. Extract text using the action-bar Copy button (lossless markdown), with DOM query as fallback.
 3. Support polling and streaming deltas.
 """
@@ -18,15 +19,24 @@ from src.log import setup_logging
 
 log = setup_logging("gemini_detector")
 
-# Shared DOM helpers: pick the turn action-bar Copy button, never a code-cell Copy.
-_GEMINI_TURN_COPY_HELPERS_JS = r"""
+# Assistant turns, newest UI first. Mirrors GeminiSelectors.ASSISTANT_MESSAGE.
+_ASSISTANT_TURNS_JS = r"""
     const assistantTurns = () => {
-        const canonical = Array.from(document.querySelectorAll('model-response'));
-        if (canonical.length) return canonical;
-        const containers = Array.from(document.querySelectorAll('div.response-container'));
-        if (containers.length) return containers;
-        return Array.from(document.querySelectorAll('div.static-chat-experience-response-container'));
+        for (const selector of [
+            'section[data-test-id="model-response"]',
+            'model-response',
+            'div.response-container',
+            'div.static-chat-experience-response-container',
+        ]) {
+            const turns = Array.from(document.querySelectorAll(selector));
+            if (turns.length) return turns;
+        }
+        return [];
     };
+"""
+
+# Shared DOM helpers: pick the turn action-bar Copy button, never a code-cell Copy.
+_GEMINI_TURN_COPY_HELPERS_JS = _ASSISTANT_TURNS_JS + r"""
     const textOf = (el) => ((el && (el.innerText || el.textContent)) || "").trim();
     const isVisible = (el) => {
         if (!el) return false;
@@ -87,7 +97,9 @@ _LATEST_TURN_SNAPSHOT_JS = r"""
 () => {
 """ + _GEMINI_TURN_COPY_HELPERS_JS + r"""
     const turns = assistantTurns();
-    const hasStopButton = Boolean(document.querySelector('button[aria-label*="Stop" i], .stop-button'));
+    const hasStopButton = Boolean(document.querySelector(
+        'button[data-test-id="stop-button"], button[aria-label*="Stop" i], .stop-button'
+    ));
     if (turns.length === 0) {
         return {
             found: false,
@@ -114,12 +126,13 @@ _LATEST_TURN_SNAPSHOT_JS = r"""
 
 _DOM_EXTRACT_JS = r"""
 () => {
-    const canonical = Array.from(document.querySelectorAll('model-response'));
-    const containers = canonical.length ? canonical : Array.from(document.querySelectorAll('div.response-container'));
-    const turns = containers.length ? containers : Array.from(document.querySelectorAll('div.static-chat-experience-response-container'));
+""" + _ASSISTANT_TURNS_JS + r"""
+    const turns = assistantTurns();
     if (turns.length === 0) return '';
     const last = turns[turns.length - 1];
-    const content = last.querySelector('message-content, markdown, .markdown, .model-response-text');
+    const content = last.querySelector(
+        '[data-model-response-turn-id], message-content, markdown, .markdown, .model-response-text'
+    );
     const source = content || last;
     return (source.innerText || last.innerText || '').trim();
 }
@@ -127,9 +140,8 @@ _DOM_EXTRACT_JS = r"""
 
 _LATEST_CODE_BLOCK_JS = r"""
 () => {
-    const canonical = Array.from(document.querySelectorAll('model-response'));
-    const containers = canonical.length ? canonical : Array.from(document.querySelectorAll('div.response-container'));
-    const turns = containers.length ? containers : Array.from(document.querySelectorAll('div.static-chat-experience-response-container'));
+""" + _ASSISTANT_TURNS_JS + r"""
+    const turns = assistantTurns();
     if (!turns.length) return '';
     const blocks = Array.from(turns[turns.length - 1].querySelectorAll(
         'code-block code, code-block pre, pre code, pre, syntax-highlighter code, syntax-highlighter'
@@ -176,15 +188,7 @@ async def count_assistant_messages(page: Page) -> int:
     """Count how many assistant responses currently exist on the page."""
     try:
         return await page.evaluate(
-            """
-            () => {
-                const canonical = document.querySelectorAll('model-response');
-                if (canonical.length) return canonical.length;
-                const containers = document.querySelectorAll('div.response-container');
-                if (containers.length) return containers.length;
-                return document.querySelectorAll('div.static-chat-experience-response-container').length;
-            }
-            """
+            "() => {" + _ASSISTANT_TURNS_JS + "return assistantTurns().length; }"
         )
     except Exception as e:
         log.warning(f"Failed to count assistant messages: {e}")
@@ -195,11 +199,8 @@ async def get_latest_assistant_turn_signature(page: Page) -> str | None:
     """Return a unique signature string for the latest assistant message turn."""
     try:
         return await page.evaluate(
-            """
-            () => {
-                const canonical = Array.from(document.querySelectorAll('model-response'));
-                const containers = canonical.length ? canonical : Array.from(document.querySelectorAll('div.response-container'));
-                const turns = containers.length ? containers : Array.from(document.querySelectorAll('div.static-chat-experience-response-container'));
+            "() => {" + _ASSISTANT_TURNS_JS + """
+                const turns = assistantTurns();
                 if (turns.length === 0) return null;
                 const last = turns[turns.length - 1];
                 const text = last.innerText ? last.innerText.trim().slice(0, 80) : '';
