@@ -2074,12 +2074,34 @@ def _merge_header_rows(payload: Any) -> Any:
     return payload
 
 
+# Copying a browser answer can turn a bare URL into [url](url), and Gemini can
+# drop a trailing parenthesis from the label. Only that autolink shape is undone.
+_MARKDOWN_AUTOLINK = re.compile(
+    r"\[(https?://[^\]\s]+)\]\((https?://[^\s()]*(?:\([^\s()]*\)[^\s()]*)*)\)"
+)
+
+
+def _unwrap_markdown_autolinks(payload: Any) -> Any:
+    """Restore plain URLs inside JSON strings that browser copy turned into links."""
+    if isinstance(payload, str):
+        return _MARKDOWN_AUTOLINK.sub(
+            lambda m: m.group(2) if m.group(2).startswith(m.group(1)) else m.group(0),
+            payload,
+        )
+    if isinstance(payload, list):
+        return [_unwrap_markdown_autolinks(item) for item in payload]
+    if isinstance(payload, dict):
+        return {key: _unwrap_markdown_autolinks(value) for key, value in payload.items()}
+    return payload
+
+
 def _normalize_structured_content(response_text: str, response_format: Any) -> str:
     """Best-effort normalization to JSON string for structured output calls."""
     payload = _extract_json_payload(response_text)
     if payload is None:
         return response_text
 
+    payload = _unwrap_markdown_autolinks(payload)
     payload = _coerce_to_response_schema(payload, response_format)
     if Config.API_HEADER_ROW_MERGE_MODE:
         payload = _merge_header_rows(payload)

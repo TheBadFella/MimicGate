@@ -51,6 +51,7 @@ if "playwright_stealth" not in sys.modules and importlib.util.find_spec("playwri
     sys.modules["playwright_stealth"] = playwright_stealth_mod
 
 from src.api.openai_routes import (
+    _normalize_structured_content,
     _anthropic_messages_to_chat_request,
     _apply_tool_prompt_to_messages,
     _build_page_extraction_note,
@@ -423,6 +424,26 @@ class OpenAIRoutesHelpersTests(unittest.TestCase):
             arguments["command"],
             "find . -name '__pycache__' -o -name 'node_modules'\nprintf 'a\\b'",
         )
+
+    def test_structured_content_unwraps_copied_url_autolinks(self) -> None:
+        target = "https://en.wikipedia.org/wiki/Example_(TV_series)"
+        response = json.dumps({
+            "evidence": [
+                {"url": f"[{target}]({target})"},
+                {"url": f"[https://en.wikipedia.org/wiki/Example_(TV_series]({target})"},
+                {"url": "[official](https://example.com/)"},
+                {"url": "[https://a.example/](https://b.example/)"},
+            ],
+            "reason": f"See [{target}]({target}).",
+        })
+
+        payload = json.loads(_normalize_structured_content(response, {"type": "json_object"}))
+
+        self.assertEqual(payload["evidence"][0]["url"], target)
+        self.assertEqual(payload["evidence"][1]["url"], target)
+        self.assertEqual(payload["evidence"][2]["url"], "[official](https://example.com/)")
+        self.assertEqual(payload["evidence"][3]["url"], "[https://a.example/](https://b.example/)")
+        self.assertEqual(payload["reason"], f"See {target}.")
 
     def test_tool_parser_handles_nested_arrays_and_json_like_string_content(self) -> None:
         tools = [ToolDefinition(function=FunctionDefinition(name="run"))]
